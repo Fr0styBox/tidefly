@@ -116,10 +116,6 @@ PLANE_CA_FILE=${CONFIG_DIR}/ca.crt
 RUNTIME_TYPE=${RUNTIME}
 RUNTIME_SOCKET=${RUNTIME_SOCKET}
 
-# ── Caddy ──────────────────────────────────────────────────────
-CADDY_ENABLED=true
-CADDY_ADMIN_URL=http://127.0.0.1:2019
-
 # ── Logging ────────────────────────────────────────────────────
 LOG_LEVEL=info
 EOF

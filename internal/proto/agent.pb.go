@@ -2014,7 +2014,7 @@ func (x *CmdHeal) GetDeploy() *CmdDeploy {
 // CmdBlueGreen performs a zero-downtime deploy on the worker.
 // 1. Deploy new container in inactive slot
 // 2. Wait for healthy
-// 3. Switch Caddy route
+// 3. Switch Traefik route
 // 4. Remove old container
 type CmdBlueGreen struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

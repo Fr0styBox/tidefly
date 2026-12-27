@@ -49,14 +49,14 @@ const componentLabel: Record<string, string> = {
 	plane: "Plane (Backend)",
 	ui: "Dashboard (UI)",
 	agent: "Agent",
-	caddy: "Caddy (Proxy)",
+	traefik: "Traefik (Proxy)",
 };
 
 const componentIcon: Record<string, string> = {
 	plane: "⚙️",
 	ui: "🖥️",
 	agent: "🤖",
-	caddy: "🔀",
+	traefik: "🔀",
 };
 
 const latestProgress = $derived(

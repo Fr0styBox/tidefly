@@ -60,10 +60,6 @@ func parse() *Config {
 			Type:       viper.GetString("RUNTIME_TYPE"),
 			SocketPath: viper.GetString("RUNTIME_SOCKET"),
 		},
-		Caddy: CaddyConfig{
-			Enabled:  viper.GetBool("CADDY_ENABLED"),
-			AdminURL: viper.GetString("CADDY_ADMIN_URL"),
-		},
 		Logger: LoggerConfig{
 			Level: viper.GetString("LOG_LEVEL"),
 		},

@@ -1,10 +1,10 @@
 <script lang="ts">
 import { RefreshCwIcon, WifiIcon, WifiOffIcon } from "@lucide/svelte";
 import { onDestroy, onMount } from "svelte";
-import { type CaddyLogEntry, caddyLogsStore } from "$lib/stores/caddy.logs.svelte.js";
+import { type TraefikLogEntry, traefikLogsStore } from "$lib/stores/traefik.logs.svelte.js";
 
-onMount(() => caddyLogsStore.connect(100));
-onDestroy(() => caddyLogsStore.disconnect());
+onMount(() => traefikLogsStore.connect(100));
+onDestroy(() => traefikLogsStore.disconnect());
 
 function statusBg(status: number) {
 	if (!status) return "bg-muted/50 text-muted-foreground";
@@ -56,30 +56,30 @@ function fmtTime(iso: string) {
 			});
 }
 
-function isAccessLog(entry: CaddyLogEntry) {
+function isAccessLog(entry: TraefikLogEntry) {
 	return !!entry.method;
 }
 </script>
 
 <div class="space-y-3">
     <div class="flex items-center gap-2">
-        <div class="flex items-center gap-1.5 text-xs {caddyLogsStore.connected ? 'text-green-500' : 'text-muted-foreground'}">
-            {#if caddyLogsStore.connected}
+        <div class="flex items-center gap-1.5 text-xs {traefikLogsStore.connected ? 'text-green-500' : 'text-muted-foreground'}">
+            {#if traefikLogsStore.connected}
                 <WifiIcon class="size-3.5" /> Live
             {:else}
                 <WifiOffIcon class="size-3.5" /> Disconnected
             {/if}
         </div>
-        <span class="text-xs text-muted-foreground ml-auto">{caddyLogsStore.entries.length} entries</span>
-        <button onclick={() => caddyLogsStore.clear()}
+        <span class="text-xs text-muted-foreground ml-auto">{traefikLogsStore.entries.length} entries</span>
+        <button onclick={() => traefikLogsStore.clear()}
                 class="flex items-center gap-1.5 text-xs px-2 py-1.5 bg-muted/50 border rounded-lg hover:bg-muted transition-colors">
             <RefreshCwIcon class="size-3" /> Clear
         </button>
     </div>
 
-    {#if caddyLogsStore.error}
+    {#if traefikLogsStore.error}
         <div class="bg-destructive/10 border border-destructive/20 rounded-xl px-4 py-3 text-xs text-destructive">
-            {caddyLogsStore.error}
+            {traefikLogsStore.error}
         </div>
     {/if}
 
@@ -98,14 +98,14 @@ function isAccessLog(entry: CaddyLogEntry) {
                 </tr>
                 </thead>
                 <tbody class="divide-y font-mono">
-                {#if caddyLogsStore.entries.length === 0}
+                {#if traefikLogsStore.entries.length === 0}
                     <tr>
                         <td colspan="7" class="px-4 py-12 text-center text-muted-foreground">
-                            {caddyLogsStore.connected ? 'Waiting for logs…' : 'Connecting…'}
+                            {traefikLogsStore.connected ? 'Waiting for logs…' : 'Connecting…'}
                         </td>
                     </tr>
                 {:else}
-                    {#each caddyLogsStore.entries as entry, i (i)}
+                    {#each traefikLogsStore.entries as entry, i (i)}
                         <tr class="hover:bg-muted/20 transition-colors {entry.level === 'error' ? 'bg-red-500/5' : ''}">
                             <td class="px-4 py-2 text-muted-foreground whitespace-nowrap">{fmtTime(entry.ts as unknown as string)}</td>
                             <td class="px-4 py-2 font-medium {levelColor(entry.level)}">{entry.level}</td>

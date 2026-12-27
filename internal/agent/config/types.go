@@ -6,7 +6,6 @@ type Config struct {
 	Agent   AgentConfig
 	Plane   PlaneConfig
 	Runtime RuntimeConfig
-	Caddy   CaddyConfig
 	Logger  LoggerConfig
 }
 
@@ -30,11 +29,6 @@ type PlaneConfig struct {
 type RuntimeConfig struct {
 	Type       string // "docker" | "podman"
 	SocketPath string
-}
-
-type CaddyConfig struct {
-	Enabled  bool
-	AdminURL string
 }
 
 type LoggerConfig struct {

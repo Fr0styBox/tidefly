@@ -13,7 +13,7 @@ import (
 // blueGreen performs a zero-downtime blue-green deploy:
 // 1. Start new slot container
 // 2. Wait for it to be healthy
-// 3. Switch Caddy traffic to new slot
+// 3. Switch Traefik traffic to new slot
 // 4. Remove old slot
 // On any failure after step 1, the new slot is removed and old slot remains active.
 func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) error {
@@ -60,7 +60,7 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 		if err := r.ingress.UpdateRoute(ctx, route); err != nil {
 			_ = r.rt.StopContainer(ctx, newName, runtime.StopOptions{})
 			_ = r.rt.DeleteContainer(ctx, newName, true)
-			return fmt.Errorf("blue-green: caddy route switch failed, rolled back: %w", err)
+			return fmt.Errorf("blue-green: traefik route switch failed, rolled back: %w", err)
 		}
 	}
 

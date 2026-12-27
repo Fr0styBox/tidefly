@@ -22,7 +22,7 @@ const (
 	LabelProjectID = "tidefly-plane.project_id"
 )
 
-// NetworkProxy is the Caddy proxy network — always hidden from users.
+// NetworkProxy is the Traefik proxy network — always hidden from users.
 const NetworkProxy = "tidefly_proxy"
 
 // IsInternal returns true if the resource should be hidden from users.

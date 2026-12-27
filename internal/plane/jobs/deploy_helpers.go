@@ -77,7 +77,7 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 		if err := h.ingress.UpdateRoute(ctx, route); err != nil {
 			_ = h.rt.StopContainer(ctx, newName, runtime.StopOptions{})
 			_ = h.rt.DeleteContainer(ctx, newName, true)
-			return fmt.Errorf("switch caddy route to %q failed, rolled back: %w", newName, err)
+			return fmt.Errorf("switch traefik route to %q failed, rolled back: %w", newName, err)
 		}
 		h.log.Info("jobs", fmt.Sprintf("blue-green: traffic switched to %q", newName))
 	}

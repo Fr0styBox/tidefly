@@ -18,9 +18,6 @@ func setDefaults() {
 	viper.SetDefault("RUNTIME_TYPE", "docker")
 	viper.SetDefault("RUNTIME_SOCKET", "/var/run/docker.sock")
 
-	viper.SetDefault("CADDY_ENABLED", true)
-	viper.SetDefault("CADDY_ADMIN_URL", "http://127.0.0.1:2019")
-
 	viper.SetDefault("LOG_LEVEL", "info")
 	viper.SetDefault("AGENT_ENV_FILE", "/etc/tidefly-agent/.env")
 }

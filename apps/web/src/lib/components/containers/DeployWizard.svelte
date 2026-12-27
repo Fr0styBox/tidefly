@@ -532,7 +532,7 @@ function providerIcon(provider: string): Component {
 						<GlobeIcon class="size-4" />
 					</span>
                     <span class="flex-1">
-						<span class="text-sm font-medium block">Expose via Caddy</span>
+						<span class="text-sm font-medium block">Expose via Traefik</span>
 						<span class="text-xs text-muted-foreground">Create a public HTTPS route for this service</span>
 					</span>
                     {#if expose}<CheckIcon class="size-4 text-primary shrink-0" />{/if}

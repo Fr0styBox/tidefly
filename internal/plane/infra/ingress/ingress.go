@@ -16,10 +16,10 @@ type TCPRoute struct {
 	ServiceName string
 	RouteID     string
 	Upstream    string // container:port
-	ListenPort  int    // port Caddy binds on the host
+	ListenPort  int    // port Traefik binds on the host
 }
 
-// Adapter abstracts the ingress controller (Caddy, K8s Ingress, etc.)
+// Adapter abstracts the ingress controller (Traefik, K8s Ingress, etc.)
 type Adapter interface {
 	// AddRoute HTTP routes
 	AddRoute(ctx context.Context, route Route) error

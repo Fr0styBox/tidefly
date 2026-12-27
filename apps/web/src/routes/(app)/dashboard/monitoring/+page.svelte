@@ -3,7 +3,7 @@ import { ActivityIcon, MonitorIcon, NetworkIcon, ShieldIcon } from "@lucide/svel
 import { onMount } from "svelte";
 import AppLogsTab from "$lib/components/monitoring/AppLogsTab.svelte";
 import AuditLogsTab from "$lib/components/monitoring/AuditLogsTab.svelte";
-import CaddyLogsTab from "$lib/components/monitoring/CaddyLogsTab.svelte";
+import TraefikLogsTab from "$lib/components/monitoring/TraefikLogsTab.svelte";
 import SystemTab from "$lib/components/monitoring/SystemTab.svelte";
 import { appLogsStore, auditLogsStore } from "$lib/stores/logs.svelte.js";
 
@@ -64,7 +64,7 @@ onMount(() => {
   {#if activeTab === 'system'}
     <SystemTab />
   {:else if activeTab === 'proxy'}
-    <CaddyLogsTab />
+    <TraefikLogsTab />
   {:else if activeTab === 'app'}
     <AppLogsTab />
   {:else}

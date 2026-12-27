@@ -28,8 +28,8 @@ var ignoredMessages = []string{
 }
 
 var internalContainers = []string{
-	"tidefly_caddy", "tidefly_backend", "tidefly_postgres", "tidefly_redis",
-	"tidefly_caddy_dev", "tidefly_backend_dev", "tidefly_postgres_dev", "tidefly_redis_dev",
+	"tidefly_traefik", "tidefly_backend", "tidefly_ui", "tidefly_postgres",
+	"tidefly_traefik_dev", "tidefly_postgres_dev",
 }
 
 type AuditAction string

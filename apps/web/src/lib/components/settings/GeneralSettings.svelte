@@ -105,9 +105,9 @@ function saveTraefikDashboard() {
         {#if !settingsQuery.isPending}
             <div class="px-5 py-5 space-y-5">
                 <div class="space-y-1.5">
-                    <Label for="caddy-domain">Base Domain</Label>
+                    <Label for="base-domain">Base Domain</Label>
                     <Input
-                            id="caddy-domain"
+                            id="base-domain"
                             bind:value={traefikBaseDomain}
                             placeholder="apps.example.com"
                     />

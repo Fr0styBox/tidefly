@@ -1,6 +1,6 @@
 import { tokenStore } from "$lib/api/client";
 
-export interface CaddyLogEntry {
+export interface TraefikLogEntry {
 	ts: string;
 	level: string;
 	logger: string;
@@ -16,14 +16,14 @@ export interface CaddyLogEntry {
 	duration?: number;
 	error?: string;
 }
-function caddyLogsUrl(tail = 100): string {
+function traefikLogsUrl(tail = 100): string {
 	const token = tokenStore.get();
 	const base = `/api/v1/system/traefik-logs?tail=${tail}`;
 	return token ? `${base}&token=${encodeURIComponent(token)}` : base;
 }
 
-function createCaddyLogsStore() {
-	let entries = $state<CaddyLogEntry[]>([]);
+function createTraefikLogsStore() {
+	let entries = $state<TraefikLogEntry[]>([]);
 	let connected = $state(false);
 	let error = $state<string | null>(null);
 	let es: EventSource | null = null;
@@ -33,7 +33,7 @@ function createCaddyLogsStore() {
 		disconnect();
 		error = null;
 
-		es = new EventSource(caddyLogsUrl(tail));
+		es = new EventSource(traefikLogsUrl(tail));
 
 		es.onopen = () => {
 			connected = true;
@@ -42,7 +42,7 @@ function createCaddyLogsStore() {
 
 		es.onmessage = (e) => {
 			try {
-				const entry: CaddyLogEntry = JSON.parse(e.data);
+				const entry: TraefikLogEntry = JSON.parse(e.data);
 
 				// Filter noise
 				if (
@@ -100,4 +100,4 @@ function createCaddyLogsStore() {
 	};
 }
 
-export const caddyLogsStore = createCaddyLogsStore();
+export const traefikLogsStore = createTraefikLogsStore();
