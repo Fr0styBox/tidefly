@@ -8,7 +8,7 @@ import (
 
 func TestResolveDropsReservedLabels(t *testing.T) {
 	m := &manifest.ServiceManifest{}
-	m.APIVersion, m.Kind = "tidefly/v1", "Service"
+	m.APIVersion, m.Kind = "tidefly/v1", "service"
 	m.Metadata.Name = "web"
 	m.Metadata.Labels = map[string]string{"tidefly.project": "other", "tidefly-plane.internal": "true", "team": "a"}
 	m.Spec.Container.Image = "nginx"
