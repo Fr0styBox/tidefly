@@ -15,7 +15,8 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/platform/config"
 )
 
-func TestCrowdSecGuardsEveryRoute(t *testing.T) {
+func open(t *testing.T) *gorm.DB {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		dsn = os.Getenv("DATABASE_URL")
@@ -30,6 +31,11 @@ func TestCrowdSecGuardsEveryRoute(t *testing.T) {
 	if err := database.AutoMigrate(db); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestCrowdSecGuardsEveryRoute(t *testing.T) {
+	db := open(t)
 
 	for _, enabled := range []bool{true, false} {
 		cfg, err := traefik.NewProvider(db, config.TraefikConfig{

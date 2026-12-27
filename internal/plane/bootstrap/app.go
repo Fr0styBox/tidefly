@@ -242,6 +242,9 @@ func (a *App) buildRouter() chi.Router {
 	})
 
 	// The Traefik HTTP provider has no token, so only direct private calls get it.
+	if a.cfg.Traefik.Enabled && a.cfg.Traefik.ProviderToken == "" {
+		a.log.Warn("traefik", "no TRAEFIK_PROVIDER_TOKEN, the routes are open to the private network; run the installer again")
+	}
 	r.Get("/api/v1/internal/traefik-config", middleware2.DirectPrivate(a.traefikProvider.Handler()))
 
 	// Traefik ForwardAuth — validiert Bearer ODER Refresh-Cookie. Bei fehlender

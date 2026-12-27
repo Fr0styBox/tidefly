@@ -27,6 +27,7 @@ services:
       - "--api.insecure=true"
       - "--providers.http.endpoint=http://host.docker.internal:8181/api/v1/internal/traefik-config"
       - "--providers.http.pollInterval=3s"
+      - "--providers.http.headers.X-Tidefly-Token=${TRAEFIK_PROVIDER_TOKEN:-}"
       - "--entrypoints.web.address=:80"
       - "--log.level=INFO"
       - "--log.format=json"

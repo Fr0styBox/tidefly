@@ -68,3 +68,10 @@ Traefik and bans addresses that probe or attack; the plane puts the bouncer in f
 - Lift a ban: `docker exec tidefly_crowdsec cscli decisions delete --ip <address>`
 - Behind a CDN or another proxy, Traefik sees the address of that proxy. Configure trusted
   forwarded headers before turning CrowdSec on, or a ban can hit every visitor.
+
+## Traefik provider token
+
+Traefik reads its routes from the plane and sends `TRAEFIK_PROVIDER_TOKEN` from `.env` along. Without
+the token the plane answers any caller from a private network, and says so in its log. An
+installation from before 2026-12 gets the token by running the installer again, which also writes the
+compose file that sends it. Setting the variable alone, with an older compose file, stops all routes.

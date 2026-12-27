@@ -256,7 +256,10 @@ func stepWriteEnv(cfg SetupConfig, rt, envFile string) error {
 		vars["TRAEFIK_ENABLED"] = boolFalse
 	}
 
-	return writeEnvVars(envFile, vars)
+	if err := writeEnvVars(envFile, vars); err != nil {
+		return err
+	}
+	return EnsureProviderToken(envFile)
 }
 
 func stepCleanup(cfg SetupConfig, rt, cf, envFile string) error {

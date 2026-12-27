@@ -71,6 +71,9 @@ type TraefikConfig struct {
 	// container registered for Traefik.
 	CrowdSecEnabled bool
 	CrowdSecAPIKey  string
+	// ProviderToken is what Traefik sends to read the routes. Empty on
+	// installations older than the token.
+	ProviderToken string
 }
 
 type LoggerConfig struct {

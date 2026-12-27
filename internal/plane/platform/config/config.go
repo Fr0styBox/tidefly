@@ -123,6 +123,7 @@ func parse() *Config {
 			DashboardEnabled: viper.GetBool("TRAEFIK_DASHBOARD_ENABLED"),
 			CrowdSecEnabled:  viper.GetBool("CROWDSEC_BOUNCER"),
 			CrowdSecAPIKey:   viper.GetString("CROWDSEC_API_KEY"),
+			ProviderToken:    viper.GetString("TRAEFIK_PROVIDER_TOKEN"),
 		},
 		Prometheus: PrometheusConfig{
 			URL: viper.GetString("PROMETHEUS_URL"),

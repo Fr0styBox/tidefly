@@ -2,6 +2,7 @@ package traefik
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -351,9 +352,18 @@ func (p *Provider) tlsWith(certResolver string) *TLS {
 	return &TLS{CertResolver: certResolver}
 }
 
-// Handler returns an HTTP handler for the Traefik HTTP Provider endpoint.
+// TokenHeader carries the provider token.
+const TokenHeader = "X-Tidefly-Token"
+
+// Handler returns an HTTP handler for the Traefik HTTP Provider endpoint. With a
+// provider token set, a request without it is not found.
 func (p *Provider) Handler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		token := p.cfg.ProviderToken
+		if token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get(TokenHeader)), []byte(token)) != 1 {
+			http.NotFound(w, r)
+			return
+		}
 		cfg, err := p.Generate(r.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
