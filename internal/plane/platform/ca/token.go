@@ -2,13 +2,13 @@ package ca
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/plane/models"
-	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -25,6 +25,7 @@ func (s *Service) CreateRegistrationToken(createdByUserID string, label string) 
 
 	token := &models.WorkerRegistrationToken{
 		Token:           tokenPrefix + raw,
+		TokenHash:       hashToken(tokenPrefix + raw),
 		ExpiresAt:       time.Now().Add(tokenValidHours * time.Hour),
 		Label:           label,
 		CreatedByUserID: createdByUserID,
@@ -37,35 +38,26 @@ func (s *Service) CreateRegistrationToken(createdByUserID string, label string) 
 	return token, nil
 }
 
+// ConsumeRegistrationToken marks a valid token as used. The check and the write
+// are one statement, so a token admits one worker.
 func (s *Service) ConsumeRegistrationToken(tokenValue string, workerID string) (*models.WorkerRegistrationToken, error) {
 	var token models.WorkerRegistrationToken
-	if err := s.db.Where("token = ?", tokenValue).First(&token).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("ca: invalid registration token")
-		}
-		return nil, fmt.Errorf("ca: look up token: %w", err)
-	}
-
-	if !token.IsValid() {
-		if token.Used {
-			return nil, fmt.Errorf("ca: registration token already used")
-		}
-		return nil, fmt.Errorf("ca: registration token expired")
-	}
-
 	now := time.Now()
-	if err := s.db.Model(&token).Updates(map[string]any{
-		"used":      true,
-		"used_at":   now,
-		"worker_id": workerID,
-	}).Error; err != nil {
-		return nil, fmt.Errorf("ca: consume token: %w", err)
+	res := s.db.Model(&token).Clauses(clause.Returning{}).
+		Where("token_hash = ? AND used = ? AND expires_at > ?", hashToken(tokenValue), false, now).
+		Updates(map[string]any{"used": true, "used_at": now, "worker_id": workerID})
+	if res.Error != nil {
+		return nil, fmt.Errorf("ca: consume token: %w", res.Error)
 	}
-	token.Used = true
-	token.UsedAt = &now
-	token.WorkerID = &workerID
-
+	if res.RowsAffected != 1 {
+		return nil, fmt.Errorf("ca: registration token is invalid, used or expired")
+	}
 	return &token, nil
+}
+
+func hashToken(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *Service) ListRegistrationTokens(createdByUserID string) ([]models.WorkerRegistrationToken, error) {

@@ -36,7 +36,6 @@ export interface WorkerContainer {
 
 export interface RegistrationToken {
 	id: number;
-	token: string;
 	label: string;
 	expires_at: string;
 	used: boolean;

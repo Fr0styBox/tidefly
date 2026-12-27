@@ -210,7 +210,9 @@ type WorkerRegistrationToken struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 
-	Token     string     `gorm:"type:varchar(128);not null;uniqueIndex" json:"token"`
+	// Token is set only on the value returned at creation.
+	Token     string     `gorm:"-"                                      json:"token,omitempty"`
+	TokenHash string     `gorm:"type:varchar(64);not null;uniqueIndex"  json:"-"`
 	ExpiresAt time.Time  `gorm:"not null"                               json:"expires_at"`
 	Used      bool       `gorm:"default:false;not null"                 json:"used"`
 	UsedAt    *time.Time `json:"used_at,omitempty"`
@@ -221,7 +223,3 @@ type WorkerRegistrationToken struct {
 }
 
 func (t *WorkerRegistrationToken) TableName() string { return "worker_registration_tokens" }
-
-func (t *WorkerRegistrationToken) IsValid() bool {
-	return !t.Used && time.Now().Before(t.ExpiresAt)
-}

@@ -39,6 +39,9 @@ func Connect(databaseURL string, isDev bool) (*gorm.DB, error) {
 // AutoMigrate runs on startup — additive only, no data loss.
 func AutoMigrate(database *gorm.DB) error {
 	_ = database.Migrator().DropTable("container_meta")
+	if err := hashRegistrationTokens(database); err != nil {
+		return fmt.Errorf("hash registration tokens: %w", err)
+	}
 	return database.AutoMigrate(
 		// Auth & Users
 		&models.User{},
