@@ -3,8 +3,8 @@ import { ActivityIcon, MonitorIcon, NetworkIcon, ShieldIcon } from "@lucide/svel
 import { onMount } from "svelte";
 import AppLogsTab from "$lib/components/monitoring/AppLogsTab.svelte";
 import AuditLogsTab from "$lib/components/monitoring/AuditLogsTab.svelte";
-import TraefikLogsTab from "$lib/components/monitoring/TraefikLogsTab.svelte";
 import SystemTab from "$lib/components/monitoring/SystemTab.svelte";
+import TraefikLogsTab from "$lib/components/monitoring/TraefikLogsTab.svelte";
 import { appLogsStore, auditLogsStore } from "$lib/stores/logs.svelte.js";
 
 type Tab = "system" | "app" | "audit" | "proxy";
