@@ -1,2 +1,5 @@
 packages:
   - "apps/*"
+
+overrides:
+  postcss-selector-parser@<6.1.6: ^6.1.6
