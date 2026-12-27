@@ -74,9 +74,6 @@ func (w *WebhookWorker) run(ctx context.Context, wh models.Webhook) error {
 		if err != nil {
 			return fmt.Errorf("service %s of this project: %w", *wh.ServiceID, err)
 		}
-		if svc.WorkerID != "" {
-			return errors.New("redeploy of services on workers is not supported yet")
-		}
 		if err := w.redeploy(ctx, svc.ID.String()); err != nil {
 			return fmt.Errorf("redeploy %s: %w", svc.Name, err)
 		}

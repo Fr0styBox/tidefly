@@ -131,19 +131,7 @@ func (c *Client) RemoveContainer(_ context.Context, workerID, containerID string
 
 // ── Deploy ────────────────────────────────────────────────────────────────────
 
-type DeployRequest struct {
-	ProjectID   string
-	ServiceName string
-	Image       string
-	Env         []string
-	Ports       []*agentpb.PortSpec
-	Labels      map[string]string
-	Limits      *agentpb.ResourceLimits
-	Volumes     []*agentpb.VolumeMount
-	Network     string
-}
-
-func (c *Client) Deploy(_ context.Context, workerID string, req DeployRequest) (*agentpb.DeployResult, error) {
+func (c *Client) Deploy(_ context.Context, workerID string, cmd *agentpb.CmdDeploy) (*agentpb.DeployResult, error) {
 	conn, err := c.conn(workerID)
 	if err != nil {
 		return nil, err
@@ -155,17 +143,7 @@ func (c *Client) Deploy(_ context.Context, workerID string, req DeployRequest) (
 			CommandId: id,
 			WorkerId:  workerID,
 			Payload: &agentpb.PlaneMessage_Deploy{
-				Deploy: &agentpb.CmdDeploy{
-					ProjectId:   req.ProjectID,
-					ServiceName: req.ServiceName,
-					Image:       req.Image,
-					Env:         req.Env,
-					Ports:       req.Ports,
-					Labels:      req.Labels,
-					Limits:      req.Limits,
-					Volumes:     req.Volumes,
-					Network:     req.Network,
-				},
+				Deploy: cmd,
 			},
 		},
 	)

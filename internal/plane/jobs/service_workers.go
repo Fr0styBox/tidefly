@@ -363,7 +363,7 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 	workerID := w.h.selectWorkerForDeploy(ctx, resolved, result.BuildRequired)
 
 	if workerID != "" {
-		if err := w.deployToWorker(ctx, &svc, resolved, workerID); err != nil {
+		if err := w.deployToWorker(ctx, &svc, raw, resolved, workerID); err != nil {
 			w.h.markFailed(&svc, err)
 			return err
 		}
@@ -436,20 +436,11 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 // scheduler picked a worker for. Mirrors the local path's end state
 // (status=running, manifest_json persisted, public_url set) but the
 // container itself is created by the agent, not the local runtime.
-func (w *DeployWorker) deployToWorker(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest, workerID string) error {
-	deployCmd := manifest.ToCmdDeploy(svc, resolved, 0)
-
-	res, err := w.h.agentClient.Deploy(ctx, workerID, agent.DeployRequest{
-		ProjectID:   deployCmd.ProjectId,
-		ServiceName: deployCmd.ServiceName,
-		Image:       deployCmd.Image,
-		Env:         deployCmd.Env,
-		Ports:       deployCmd.Ports,
-		Labels:      deployCmd.Labels,
-		Limits:      deployCmd.Limits,
-		Volumes:     deployCmd.Volumes,
-		Network:     deployCmd.Network,
-	})
+func (w *DeployWorker) deployToWorker(
+	ctx context.Context, svc *models.Service, raw *manifest.ServiceManifest,
+	resolved *manifest.ResolvedManifest, workerID string,
+) error {
+	res, err := w.h.agentClient.Deploy(ctx, workerID, manifest.ToCmdDeploy(svc, resolved, 0))
 	if err != nil {
 		return fmt.Errorf("worker deploy: %w", err)
 	}
@@ -463,7 +454,7 @@ func (w *DeployWorker) deployToWorker(ctx context.Context, svc *models.Service, 
 		publicURL = fmt.Sprintf("%s://%s", scheme, resolved.Expose.Domain)
 	}
 
-	rawJSON, _ := json.Marshal(resolved)
+	rawJSON, _ := json.Marshal(raw)
 	updates := map[string]any{
 		"name":          svc.Name,
 		"status":        models.ServiceStatusRunning,
@@ -559,6 +550,10 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		}
 	}
 
+	if svc.WorkerID != "" {
+		return w.redeployOnWorker(ctx, &svc, &raw, resolved)
+	}
+
 	if resolved.Build != nil {
 		var buildResult *converter.Result
 		if resolved.Build.IsGit {
@@ -617,32 +612,7 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		}
 	}
 
-	updatedJSON, _ := json.Marshal(&raw)
-	w.h.db.Model(&svc).Updates(map[string]any{
-		"status":        models.ServiceStatusRunning,
-		"manifest_json": string(updatedJSON),
-	})
-
-	if w.h.bus != nil {
-		w.h.bus.Publish(eventbus.Event{
-			Type:  eventbus.EventDeployDone,
-			Topic: eventbus.TopicDeploy,
-			Payload: eventbus.DeployDonePayload{
-				DeployID:  p.ServiceID,
-				ServiceID: p.ServiceID,
-			},
-		})
-		w.h.bus.Publish(eventbus.Event{
-			Type:  eventbus.EventServiceUpdated,
-			Topic: eventbus.TopicServices,
-			Payload: eventbus.ServicePayload{
-				ID:   svc.ID.String(),
-				Name: svc.Name,
-			},
-		})
-	}
-
-	w.h.log.Info("jobs", fmt.Sprintf("service redeploy complete: %s (strategy=%s)", svc.Name, resolved.Scaling.Strategy))
+	w.finish(&svc, &raw, resolved.Scaling.Strategy)
 	return nil
 }
 
