@@ -7,15 +7,17 @@ import (
 )
 
 const (
-	svcCrowdSec     = "crowdsec"
-	envCrowdSec     = "CROWDSEC_ENABLED"
+	svcCrowdSec = "crowdsec"
+	// Older installers wrote CROWDSEC_ENABLED for a CrowdSec on the host, which
+	// Traefik cannot reach. The new name keeps the bouncer off for them.
+	envCrowdSec     = "CROWDSEC_BOUNCER"
 	envCrowdSecKey  = "CROWDSEC_API_KEY"
 	envComposeProfs = "COMPOSE_PROFILES"
 )
 
-// stepInstallCrowdSec turns on the CrowdSec service of the compose file. An
-// existing key stays: CrowdSec does not replace a bouncer it already knows.
-func stepInstallCrowdSec(_ SetupConfig, envFile string) error {
+// EnableCrowdSec turns on the CrowdSec service of the compose file. An existing
+// key stays: CrowdSec does not replace a bouncer it already knows.
+func EnableCrowdSec(envFile string) error {
 	key := envValue(envFile, envCrowdSecKey)
 	if key == "" {
 		var err error

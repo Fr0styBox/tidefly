@@ -260,7 +260,8 @@ func stepWriteEnv(cfg SetupConfig, rt, envFile string) error {
 }
 
 func stepCleanup(cfg SetupConfig, rt, cf, envFile string) error {
-	args := []string{cmdCompose, "-f", cf, flagEnvFile, envFile, "down", "--remove-orphans"}
+	// With the profile, so that a CrowdSec of an earlier run goes too.
+	args := []string{cmdCompose, "-f", cf, flagEnvFile, envFile, "--profile", svcCrowdSec, "down", "--remove-orphans"}
 	cmd := exec.CommandContext(context.Background(), rt, args...)
 	cmd.Env = append(os.Environ(), envTypePrefix+cfg.Environment)
 	out, e := cmd.CombinedOutput()
@@ -343,7 +344,7 @@ func (m *StartModel) runStep(step int) tea.Cmd {
 		case strings.HasPrefix(label, "Cleaning up"):
 			err = stepCleanup(cfg, rt, cf, envFile)
 		case strings.HasPrefix(label, "Installing CrowdSec"):
-			err = stepInstallCrowdSec(cfg, envFile)
+			err = EnableCrowdSec(envFile)
 		case strings.HasPrefix(label, "Installing Fail2ban"):
 			err = stepInstallFail2ban()
 		case strings.HasPrefix(label, "Starting Postgres"):

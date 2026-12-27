@@ -121,7 +121,7 @@ func parse() *Config {
 			ACMEEmail:        viper.GetString("TRAEFIK_ACME_EMAIL"),
 			ACMEStaging:      viper.GetBool("TRAEFIK_ACME_STAGING"),
 			DashboardEnabled: viper.GetBool("TRAEFIK_DASHBOARD_ENABLED"),
-			CrowdSecEnabled:  viper.GetBool("CROWDSEC_ENABLED"),
+			CrowdSecEnabled:  viper.GetBool("CROWDSEC_BOUNCER"),
 			CrowdSecAPIKey:   viper.GetString("CROWDSEC_API_KEY"),
 		},
 		Prometheus: PrometheusConfig{

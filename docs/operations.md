@@ -56,9 +56,14 @@ The cleanup job is off by default. `JOBS_CLEANUP_STOPPED_CONTAINERS` and
 The installer offers CrowdSec. It runs as a service of the compose file, reads the access log of
 Traefik and bans addresses that probe or attack; the plane puts the bouncer in front of every route.
 
-- It is on when `.env` holds `COMPOSE_PROFILES=crowdsec`, `CROWDSEC_ENABLED=true` and
+- It is on when `.env` holds `COMPOSE_PROFILES=crowdsec`, `CROWDSEC_BOUNCER=true` and
   `CROWDSEC_API_KEY`.
 - If CrowdSec is down, requests pass. Sites stay reachable, without protection.
+- A rejected key lets requests pass too, without an error. `docker exec tidefly_crowdsec cscli
+  bouncers list` must show a recent "Last API pull".
+- It reads the access log of Traefik only. SSH is covered by Fail2ban, not by CrowdSec.
+- Installations from before 2026-12 have a CrowdSec on the host that guards nothing. Run the
+  installer again, then remove the host package.
 - List bans: `docker exec tidefly_crowdsec cscli decisions list`
 - Lift a ban: `docker exec tidefly_crowdsec cscli decisions delete --ip <address>`
 - Behind a CDN or another proxy, Traefik sees the address of that proxy. Configure trusted
