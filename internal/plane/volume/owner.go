@@ -20,7 +20,13 @@ type ownerInput struct {
 // from before owners were recorded.
 func (h *Handler) setOwner(ctx context.Context, input *ownerInput) (*struct{}, error) {
 	id := input.Body.ProjectID
-	var err error
+	named, err := h.access.VolumeNamedElsewhere(ctx, input.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	if named {
+		return nil, huma.Error409Conflict("a service outside that project uses this volume; delete it first")
+	}
 	if id == "" {
 		err = h.access.ReleaseVolume(ctx, input.ID)
 	} else {

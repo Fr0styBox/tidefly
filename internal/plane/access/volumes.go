@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -37,6 +38,37 @@ func (s *Store) VolumeOwners(ctx context.Context, names []string) (map[string]st
 		owners[r.Name] = r.ProjectID
 	}
 	return owners, nil
+}
+
+// VolumeNamedElsewhere reports whether a service of another project lists the
+// volume. Its containers are rebuilt from that list, whoever owns the volume.
+func (s *Store) VolumeNamedElsewhere(ctx context.Context, name, projectID string) (bool, error) {
+	var manifests []string
+	if err := s.db.WithContext(ctx).Model(&models.Service{}).
+		Where("project_id <> ? AND project_id <> '' AND manifest_json <> ''", projectID).
+		Pluck("manifest_json", &manifests).Error; err != nil {
+		return false, fmt.Errorf("services naming volume %q: %w", name, err)
+	}
+	for _, raw := range manifests {
+		var m struct {
+			Spec struct {
+				Container struct {
+					Volumes []struct {
+						Name string `json:"name"`
+					} `json:"volumes"`
+				} `json:"container"`
+			} `json:"spec"`
+		}
+		if json.Unmarshal([]byte(raw), &m) != nil {
+			continue
+		}
+		for _, v := range m.Spec.Container.Volumes {
+			if v.Name == name {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // SetVolumeOwner gives the volume to a project, whoever had it.

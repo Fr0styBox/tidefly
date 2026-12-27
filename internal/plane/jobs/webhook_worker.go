@@ -54,7 +54,7 @@ func (w *WebhookWorker) Work(ctx context.Context, job *river.Job[WebhookArgs]) e
 		db.Model(&models.WebhookDelivery{}).Where("id = ?", job.Args.DeliveryID).Updates(map[string]any{
 			"status": status, "error_msg": msg, "duration": time.Since(start).Milliseconds(),
 		}).Error,
-		db.Model(&wh).Updates(map[string]any{"last_status": status, "last_error": msg}).Error,
+		db.Model(&wh).Updates(map[string]any{"last_status": status, colLastError: msg}).Error,
 	)
 	if err != nil {
 		return river.JobCancel(errors.Join(err, saved))

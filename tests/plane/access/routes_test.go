@@ -389,4 +389,20 @@ func TestAdministratorsAssignVolumes(t *testing.T) {
 			t.Errorf("%s: status = %d, owner = %q", c.body, rec.Code, owner().ProjectID)
 		}
 	}
+
+	service := &models.Service{
+		ID: uuid.New(), Name: uuid.NewString(), ProjectID: project.ID,
+		ManifestJSON: `{"spec":{"container":{"volumes":[{"name":"` + volume + `"}]}}}`,
+	}
+	if err := db.Create(service).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPut, path, strings.NewReader(`{"project_id":""}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("volume of a running service released: status = %d", rec.Code)
+	}
 }

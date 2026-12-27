@@ -174,6 +174,7 @@ func (w *DeployWorker) deploy(
 		"status":        models.ServiceStatusRunning,
 		"manifest_json": string(rawJSON),
 		"public_url":    publicURL,
+		colLastError:    "",
 	})
 
 	w.h.finishDeploy(ctx, svc, publicURL, svc.ID.String())
@@ -209,6 +210,7 @@ func (w *DeployWorker) deployToWorker(
 		"status":        models.ServiceStatusRunning,
 		"manifest_json": string(rawJSON),
 		"public_url":    publicURL,
+		colLastError:    "",
 		"worker_id":     workerID,
 	}
 	if res.AssignedPort > 0 {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/database"
@@ -147,11 +148,36 @@ func TestRefusedStackClaimsNothing(t *testing.T) {
 
 	_, err := jobs.StackServices(context.Background(), db, mounted{}, first,
 		[]*manifest.ServiceManifest{withVolume, stackManifest(taken.Name)})
-	if err == nil {
-		t.Fatal("the stack went through")
+	var canceled *river.JobCancelError
+	if !errors.As(err, &canceled) {
+		t.Fatalf("a refused stack must not be retried: %v", err)
 	}
 	err = db.First(&models.VolumeOwner{}, "name = ?", volume).Error
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Errorf("a refused stack claimed its volume: %v", err)
+	}
+}
+
+func TestStackClaimsAndRetries(t *testing.T) {
+	db := open(t)
+	mine := project(t, db)
+	first := models.Service{ID: uuid.New(), Name: uuid.NewString(), ProjectID: mine, ManifestService: true}
+	create(t, db, &first)
+	volume := uuid.NewString()
+	withVolume := stackManifest(uuid.NewString())
+	withVolume.Spec.Container.Volumes = []manifest.VolumeSpec{{Name: volume, MountPath: "/data"}}
+	stack := []*manifest.ServiceManifest{withVolume, stackManifest(uuid.NewString())}
+
+	_, err := jobs.StackServices(context.Background(), db, flaky{lists: new(int), stays: true}, first, stack)
+	var canceled *river.JobCancelError
+	if err == nil || errors.As(err, &canceled) {
+		t.Fatalf("a failing runtime must be retried: %v", err)
+	}
+	if _, err := jobs.StackServices(context.Background(), db, mounted{}, first, stack); err != nil {
+		t.Fatal(err)
+	}
+	var owner models.VolumeOwner
+	if err := db.First(&owner, "name = ?", volume).Error; err != nil || owner.ProjectID != mine {
+		t.Errorf("owner = %q, %v", owner.ProjectID, err)
 	}
 }

@@ -141,10 +141,13 @@ func newServiceWorkers(
 	}
 }
 
+// colLastError is the column that holds why a job failed.
+const colLastError = "last_error"
+
 func (h *ServiceWorkers) markFailed(svc *models.Service, err error) {
 	h.db.Model(svc).Updates(map[string]any{
 		"status":     models.ServiceStatusFailed,
-		"last_error": err.Error(),
+		colLastError: err.Error(),
 	})
 	if h.bus != nil {
 		h.bus.Publish(eventbus.Event{
@@ -366,7 +369,9 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		return fmt.Errorf("service not found: %w", err)
 	}
 	if svc.ManifestJSON == "" {
-		return fmt.Errorf("no manifest stored for service %q", svc.Name)
+		err := fmt.Errorf("service %q was never deployed; delete it and create it again", svc.Name)
+		w.h.markFailed(&svc, err)
+		return river.JobCancel(err)
 	}
 	w.h.db.Model(&svc).Update("status", models.ServiceStatusDeploying)
 
@@ -390,6 +395,16 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		if src, ok := GitSource(raw.Metadata.Labels, resolved.Container.Image); ok {
 			resolved.Build = src
 		}
+	}
+
+	// The volume may have been assigned to another project since.
+	err = CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes)
+	if err == nil {
+		err = ClaimVolumes(ctx, w.h.db, svc.ProjectID, resolved.Container.Volumes)
+	}
+	if err != nil {
+		w.h.markFailed(&svc, err)
+		return cancelRefusal(err)
 	}
 
 	if svc.WorkerID != "" {
@@ -544,6 +559,7 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 	updatedJSON, _ := json.Marshal(&raw)
 	w.h.db.Model(&svc).Updates(map[string]any{
 		"status":        models.ServiceStatusRunning,
+		colLastError:    "",
 		"manifest_json": string(updatedJSON),
 	})
 
