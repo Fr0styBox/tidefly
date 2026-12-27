@@ -203,7 +203,7 @@ func repoToName(gitURL string) string {
 	if name == "" {
 		return "service"
 	}
-	return name
+	return dnsName(name)
 }
 
 func dirToTar(dir string) (*bytes.Buffer, error) {

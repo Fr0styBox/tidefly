@@ -8,7 +8,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	const refreshToken = event.cookies.get("tfy_rt");
+	// __Host- over HTTPS, the plain name in development.
+	const refreshToken = event.cookies.get("__Host-tfy_rt") ?? event.cookies.get("tfy_rt");
 	if (!refreshToken) {
 		return new Response(null, {
 			status: 302,

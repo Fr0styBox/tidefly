@@ -166,12 +166,16 @@ func (s *JWTService) ValidateAccessToken(tokenStr string) (*Claims, error) {
 
 // ── Token generators ──────────────────────────────────────────────────────────
 
+// refreshPrefix sets sessions whose cookie is limited to its host apart from
+// earlier ones.
+const refreshPrefix = "tfy_s2_"
+
 func GenerateRefreshToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("generating refresh token: %w", err)
 	}
-	return base64.URLEncoding.EncodeToString(b), nil
+	return refreshPrefix + base64.URLEncoding.EncodeToString(b), nil
 }
 
 func GenerateWorkerRegistrationToken() (string, error) {
@@ -212,6 +216,8 @@ type TokenStore struct {
 
 func NewTokenStore(db *gorm.DB) *TokenStore {
 	_ = db.AutoMigrate(&refreshToken{})
+	// Earlier sessions end here, so everyone signs in again.
+	_ = db.Where("left(token, ?) <> ?", len(refreshPrefix), refreshPrefix).Delete(&refreshToken{}).Error
 	return &TokenStore{db: db}
 }
 
@@ -224,6 +230,9 @@ func (s *TokenStore) StoreRefreshToken(ctx context.Context, token, userID string
 }
 
 func (s *TokenStore) ValidateRefreshToken(ctx context.Context, token string) (string, error) {
+	if !strings.HasPrefix(token, refreshPrefix) {
+		return "", ErrInvalidToken
+	}
 	var rt refreshToken
 	err := s.db.WithContext(ctx).
 		Where("token = ? AND expires_at > ?", token, time.Now().UTC()).

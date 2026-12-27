@@ -13,18 +13,16 @@ import (
 type Handler struct {
 	svc *AuthService
 	log *logger.Logger
-	// cookieDomain scopes the refresh cookie to the parent domain (e.g.
-	// "codifystudios.de") so it is sent to every subdomain — dashboard.*,
-	// traefik.*, and exposed services alike. Empty in dev → host-only cookie.
-	cookieDomain string
+	// formerDomain is the base domain the cookie used to be set for.
+	formerDomain string
 }
 
 // NewHandler wires db + jwt + tokenStore into AuthService and returns a Handler.
-// cookieDomain is the Traefik base domain ("" in dev).
-func NewHandler(db *gorm.DB, jwtSvc *JWTService, tokenStore *TokenStore, log *logger.Logger, cookieDomain string) *Handler {
+// baseDomain is the Traefik base domain ("" in dev).
+func NewHandler(db *gorm.DB, jwtSvc *JWTService, tokenStore *TokenStore, log *logger.Logger, baseDomain string) *Handler {
 	store := NewStore(db)
 	svc := NewAuthService(store, jwtSvc, tokenStore)
-	return &Handler{svc: svc, log: log, cookieDomain: cookieDomain}
+	return &Handler{svc: svc, log: log, formerDomain: baseDomain}
 }
 
 // ── Token response ────────────────────────────────────────────────────────────
@@ -49,40 +47,62 @@ func newTokenOutput(accessToken string) *tokenOutput {
 
 // ── Cookie helpers ────────────────────────────────────────────────────────────
 
-// RefreshCookieName is exported so the Traefik ForwardAuth handler can read the
-// same cookie when validating browser sessions.
-const RefreshCookieName = "tfy_rt"
+// formerCookieName is the cookie that was set for the whole base domain.
+const formerCookieName = "tfy_rt"
+
+// RefreshCookieName names the session cookie, also read by the Traefik
+// ForwardAuth handler. Browsers keep a __Host- cookie to the host that set it and
+// let no other host plant one. That takes HTTPS, so development does without.
+func RefreshCookieName() string {
+	if isDev() {
+		return formerCookieName
+	}
+	return "__Host-" + formerCookieName
+}
+
+// expireFormerCookie removes the cookie that was set for the base domain.
+func (h *Handler) expireFormerCookie(ctx huma.Context) {
+	if h.formerDomain == "" {
+		return
+	}
+	ctx.AppendHeader("Set-Cookie", (&http.Cookie{
+		Name:     formerCookieName,
+		Path:     "/",
+		Domain:   h.formerDomain,
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   !isDev(),
+	}).String())
+}
 
 func (h *Handler) setRefreshCookie(ctx huma.Context, token string) {
 	ctx.AppendHeader("Set-Cookie", (&http.Cookie{
-		Name:     RefreshCookieName,
+		Name:     RefreshCookieName(),
 		Value:    token,
 		Path:     "/",
-		Domain:   h.cookieDomain,
 		MaxAge:   7 * 24 * 60 * 60,
 		HttpOnly: true,
 		Secure:   !isDev(),
 		SameSite: http.SameSiteLaxMode,
 	}).String())
+	h.expireFormerCookie(ctx)
 }
 
 func (h *Handler) clearRefreshCookie(ctx huma.Context) {
 	ctx.AppendHeader("Set-Cookie", (&http.Cookie{
-		Name: RefreshCookieName,
-		// Path/Domain MUST match the Set-Cookie above, otherwise the browser
-		// won't actually delete it. Previously Path was "/api/v1/auth", which
-		// never matched the "/" cookie — logout left the cookie alive.
+		Name: RefreshCookieName(),
+		// Path MUST match the Set-Cookie above, otherwise the browser keeps it.
 		Path:     "/",
-		Domain:   h.cookieDomain,
 		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   !isDev(),
 		SameSite: http.SameSiteLaxMode,
 	}).String())
+	h.expireFormerCookie(ctx)
 }
 
 func getRefreshCookie(ctx huma.Context) string {
-	c, _ := huma.ReadCookie(ctx, RefreshCookieName)
+	c, _ := huma.ReadCookie(ctx, RefreshCookieName())
 	if c == nil {
 		return ""
 	}

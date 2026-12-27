@@ -201,16 +201,16 @@ function saveTraefikDashboard() {
                                 </Tooltip.Trigger>
                                 <Tooltip.Content class="max-w-56 text-xs">
                                     Publishes the Traefik dashboard on the
-                                    <span class="font-mono">traefik.</span> subdomain. Access requires a valid Tidefly login. Takes effect within a few seconds.
+                                    dashboard host under <span class="font-mono">/traefik</span>. Access requires a valid Tidefly login. Takes effect within a few seconds.
                                 </Tooltip.Content>
                             </Tooltip.Root>
                         </div>
                         <p class="text-xs text-muted-foreground">
                             Serves Traefik's routing dashboard at
                             {#if traefikBaseDomain}
-                                <span class="font-mono">traefik.{traefikBaseDomain}</span>
+                                <span class="font-mono">dashboard.{traefikBaseDomain}/traefik/dashboard/</span>
                             {:else}
-                                the <span class="font-mono">traefik.</span> subdomain
+                                <span class="font-mono">/traefik/dashboard/</span> on the dashboard host
                             {/if}
                             — only reachable while you're signed in. Off by default.
                         </p>

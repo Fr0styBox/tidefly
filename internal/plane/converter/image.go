@@ -58,5 +58,11 @@ func convertImage(input ConvertInput) (*Result, error) {
 func imageToName(image string) string {
 	base := strings.SplitN(image, ":", 2)[0]
 	parts := strings.Split(base, "/")
-	return parts[len(parts)-1]
+	return dnsName(parts[len(parts)-1])
+}
+
+// dnsName turns a name taken from an image, repository or Compose file into one
+// without dots, which service names may not have.
+func dnsName(name string) string {
+	return strings.ReplaceAll(name, ".", "-")
 }

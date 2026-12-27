@@ -108,10 +108,13 @@ exited, the service shows as stopped, whether it succeeded or not; redeploy it t
 
 ## Names
 
-A service name is also its container name and its DNS name, so it is unique across projects, first
-come, first served, ignoring case. Deploying never replaces a container of another service or one
+A service name is made of letters, digits, `-` and `_`, up to 63 characters. It is also the
+container name and the DNS name, so it is unique across projects, first come, first served, ignoring
+case. Deploying never replaces a container of another service or one
 Tidefly did not create. Names starting with `tidefly_` are reserved, and for services that are exposed
 or outside a project also `backend`, `crowdsec`, `postgres`, `traefik` and `ui`.
+Services created earlier with a dot in their name keep running. Rename them where you can, as such a
+name can pass for a host outside.
 
 Installations made before this change connect to the database as `postgres`. Changing that host to
 `tidefly_postgres` in `.env` is safer.
@@ -121,3 +124,19 @@ Installations made before this change connect to the database as `postgres`. Cha
 A domain belongs to one service, first come, first served, until that service is deleted or moves
 to another domain. It has to be a plain host name. `dashboard.` and `traefik.` under
 `TRAEFIK_BASE_DOMAIN` are reserved for Tidefly.
+
+## Sessions and the Traefik dashboard
+
+The session cookie belongs to the dashboard host alone, so services under `TRAEFIK_BASE_DOMAIN`
+never receive it. The Traefik dashboard, if turned on, is at
+`https://dashboard.<base>/traefik/dashboard/`.
+
+Upgrading from a version that shared the cookie with the whole base domain:
+
+- Everyone signs in again once.
+- Update the dashboard (UI) together with the plane, UI first. An older UI does not know the new
+  cookie and keeps returning to the login page.
+- Run the installer again, so Traefik starts with `--api.basepath=/traefik`. Until then the Traefik
+  dashboard answers 404.
+- If others could run exposed services on this installation, check the list of administrators and
+  change their passwords.

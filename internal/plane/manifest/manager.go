@@ -8,6 +8,7 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/deploy"
 	"github.com/codifystudios/tidefly/internal/plane/git"
+	"github.com/codifystudios/tidefly/internal/plane/hosts"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/models"
@@ -188,6 +189,9 @@ func (m *Manager) Create(ctx context.Context, input DeployInput) (*CreateResult,
 	name := input.Name
 	if name == "" && input.ManifestJSON == "" {
 		return nil, fmt.Errorf("%w: name is required", ErrInvalidManifest)
+	}
+	if name != "" && !hosts.ValidName(name) {
+		return nil, fmt.Errorf("%w: name may only have letters, digits, - and _", ErrInvalidManifest)
 	}
 	if input.ManifestJSON == "" && input.Image == "" && input.ComposeYAML == "" && input.Dockerfile == "" && input.GitURL == "" {
 		return nil, fmt.Errorf("%w: provide image, compose, dockerfile, or git_url", ErrInvalidManifest)

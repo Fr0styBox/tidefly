@@ -3,6 +3,7 @@ package traefik_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,5 +110,31 @@ func TestServicesCannotTakeOverRoutes(t *testing.T) {
 	}
 	if got["dup."+base] != "http://"+first.Name+":80" {
 		t.Errorf("a second service took the domain: %s", got["dup."+base])
+	}
+}
+
+// The session cookie only reaches the dashboard host, so Traefik's dashboard lives there too.
+func TestTraefikDashboardIsOnTheDashboardHost(t *testing.T) {
+	// A transaction keeps the setting away from other tests.
+	tx := open(t).Begin()
+	t.Cleanup(func() { tx.Rollback() })
+	tx.Unscoped().Where("1 = 1").Delete(&models.SystemSettings{})
+	if err := tx.Create(&models.SystemSettings{TraefikDashboardEnabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := traefik.NewProvider(tx, config.TraefikConfig{Enabled: true, BaseDomain: "example.net"}, false).
+		Generate(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Host(`dashboard.example.net`) && PathPrefix(`/traefik`)"
+	r := cfg.HTTP.Routers["traefik-dashboard"]
+	if r.Rule != want || r.Service != "api@internal" || !slices.Contains(r.Middlewares, "tidefly-auth") {
+		t.Errorf("router = %+v", r)
+	}
+	for name, r := range cfg.HTTP.Routers {
+		if strings.Contains(r.Rule, "traefik.example.net") {
+			t.Errorf("%s: %s", name, r.Rule)
+		}
 	}
 }

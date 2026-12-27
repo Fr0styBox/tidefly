@@ -20,7 +20,7 @@ import (
 //
 // Two credential sources are accepted:
 //  1. Authorization: Bearer <access-jwt>  — API clients.
-//  2. tfy_rt refresh cookie               — browser sessions. DB-backed, so it
+//  2. session cookie                      — browser sessions. DB-backed, so it
 //     keeps working after the 15-minute access token has expired.
 func ForwardAuthHandler(
 	jwtSvc *auth.JWTService, tokenStore *auth.TokenStore, isAdmin func(context.Context, string) bool, loginURL string,
@@ -36,7 +36,7 @@ func ForwardAuthHandler(
 
 		// 2. Refresh cookie (browser session). Validated against the DB, so it
 		//    survives access-token expiry — the user stays logged in.
-		if c, err := r.Cookie(auth.RefreshCookieName); err == nil && c.Value != "" {
+		if c, err := r.Cookie(auth.RefreshCookieName()); err == nil && c.Value != "" {
 			if userID, err := tokenStore.ValidateRefreshToken(r.Context(), c.Value); err == nil {
 				answer(w, userID, isAdmin(r.Context(), userID))
 				return

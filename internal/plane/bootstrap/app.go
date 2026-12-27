@@ -130,7 +130,7 @@ func (a *App) Run(ctx context.Context) error {
 	if a.cfg.Traefik.Enabled && a.cfg.Traefik.BaseDomain != "" {
 		a.log.Info("app", fmt.Sprintf("traefik provider active — dashboard: https://dashboard.%s", a.cfg.Traefik.BaseDomain))
 		if a.cfg.Traefik.DashboardEnabled {
-			a.log.Info("app", fmt.Sprintf("traefik dashboard exposed (auth-gated): https://traefik.%s/dashboard/", a.cfg.Traefik.BaseDomain))
+			a.log.Info("app", fmt.Sprintf("traefik dashboard exposed (auth-gated): https://dashboard.%s/traefik/dashboard/", a.cfg.Traefik.BaseDomain))
 		}
 	}
 
@@ -270,7 +270,7 @@ func (a *App) buildRouter() chi.Router {
 		a.agentClient,
 		a.bus,
 		a.ingress,
-		a.cfg.Traefik.BaseDomain, // cookieDomain
+		a.cfg.Traefik.BaseDomain,
 	)
 
 	return r

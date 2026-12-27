@@ -53,6 +53,10 @@ func TestNamesThatWouldReachSomethingElse(t *testing.T) {
 		refused bool
 	}{
 		{name: svc.Name},
+		{name: "my_db-" + mine},
+		{name: "evil.example.com", refused: true},
+		{name: strings.Repeat("a", 64), refused: true},
+		{name: "-a", refused: true},
 		{name: mine},
 		{name: theirs, refused: true},
 		{name: unmanaged, refused: true},
@@ -104,5 +108,14 @@ func TestOnlyContainersOfTheSameServiceGiveWay(t *testing.T) {
 	}
 	if !slices.Equal(removed, []string{"id-mine"}) {
 		t.Errorf("removed = %v", removed)
+	}
+}
+
+func TestServicesWithADotKeepRunning(t *testing.T) {
+	db := open(t)
+	svc := models.Service{ID: uuid.New(), Name: "old." + uuid.NewString()}
+	create(t, db, &svc)
+	if err := manifest.Free(context.Background(), db, host{}, &svc, svc.Name); err != nil {
+		t.Errorf("err = %v", err)
 	}
 }

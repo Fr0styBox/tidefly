@@ -319,18 +319,21 @@ func (p *Provider) dashboardEnabled(ctx context.Context) bool {
 }
 
 // addTraefikDashboardRoute exposes Traefik's built-in dashboard at
-// traefik.<BaseDomain>, gated behind the tidefly-auth ForwardAuth middleware.
+// dashboard.<BaseDomain>/traefik, on the one host that gets the session cookie,
+// gated behind the tidefly-auth ForwardAuth middleware.
 // api@internal is a Traefik-internal service (needs --api.dashboard=true) and
 // must NOT be declared in HTTP.Services.
 func (p *Provider) addTraefikDashboardRoute(cfg *TraefikConfig) {
-	host := "traefik." + p.cfg.BaseDomain
+	host := "dashboard." + p.cfg.BaseDomain
 	certResolver := "letsencrypt"
 	if p.cfg.ACMEStaging {
 		certResolver = "letsencrypt-staging"
 	}
 
 	cfg.HTTP.Routers["traefik-dashboard"] = Router{
-		Rule:        fmt.Sprintf("Host(`%s`)", host), // ← nur Host, kein PathPrefix
+		// Needs --api.basepath=/traefik on Traefik.
+		Rule:        fmt.Sprintf("Host(`%s`) && PathPrefix(`/traefik`)", host),
+		Priority:    100,
 		Service:     "api@internal",
 		EntryPoints: p.entryPoints(),
 		Middlewares: p.chain("tidefly-ratelimit", "tidefly-headers", "tidefly-auth"),

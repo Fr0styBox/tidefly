@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/codifystudios/tidefly/internal/plane/hosts"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 )
@@ -25,6 +26,9 @@ var infraHosts = []string{"backend", "crowdsec", "postgres", "traefik", "ui"}
 // public service joins the proxy network.
 func CheckName(ctx context.Context, db *gorm.DB, rt runtime.Runtime, svc *models.Service, public bool) error {
 	name := strings.ToLower(svc.Name)
+	if !hosts.ValidName(svc.Name) {
+		return fmt.Errorf("%w: %q may only have letters, digits, - and _", ErrNameRefused, svc.Name)
+	}
 	if strings.HasPrefix(name, "tidefly_") || (public && slices.Contains(infraHosts, name)) {
 		return fmt.Errorf("%w: %q is reserved", ErrNameRefused, svc.Name)
 	}

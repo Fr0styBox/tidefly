@@ -75,7 +75,7 @@ func Register(
 	agentClient *agent.Client,
 	bus *eventbus.Bus,
 	ingressAdapter ingress.Adapter,
-	cookieDomain string,
+	baseDomain string,
 ) {
 	deployer := deploy.New(rt, db)
 
@@ -108,7 +108,7 @@ func Register(
 	// ── Auth ──────────────────────────────────────────────────────────────────
 	r.Group(func(r chi.Router) {
 		r.Use(middleware2.RateLimitAuth())
-		auth.NewHandler(db, jwtSvc, tokenStore, log, cookieDomain).RegisterRoutes(api, mw)
+		auth.NewHandler(db, jwtSvc, tokenStore, log, baseDomain).RegisterRoutes(api, mw)
 	})
 
 	// ── REST ──────────────────────────────────────────────────────────────────

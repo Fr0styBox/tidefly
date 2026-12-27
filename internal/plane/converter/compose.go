@@ -46,7 +46,7 @@ func convertCompose(input ConvertInput) (*Result, error) {
 			return nil, fmt.Errorf("compose converter: service %q has no image; building from compose is not supported", svcName)
 		}
 
-		name := fmt.Sprintf("%s-%s", stackName, svcName)
+		name := dnsName(stackName + "-" + svcName)
 		env := parseComposeEnv(svc.Environment)
 		volumes, err := parseComposeVolumes(svc.Volumes, stackName)
 		if err != nil {

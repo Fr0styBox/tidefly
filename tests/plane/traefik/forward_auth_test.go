@@ -26,11 +26,14 @@ func TestForwardAuthIsForAdministrators(t *testing.T) {
 		return &http.Cookie{Name: "Authorization", Value: token}
 	}
 	session := func(userID string) *http.Cookie {
-		token := uuid.NewString()
+		token, err := auth.GenerateRefreshToken()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := tokens.StoreRefreshToken(context.Background(), token, userID); err != nil {
 			t.Fatal(err)
 		}
-		return &http.Cookie{Name: auth.RefreshCookieName, Value: token}
+		return &http.Cookie{Name: auth.RefreshCookieName(), Value: token}
 	}
 
 	for name, c := range map[string]struct {
