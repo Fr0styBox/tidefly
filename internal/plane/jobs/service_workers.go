@@ -823,19 +823,14 @@ func (w *HealthCheckWorker) Work(ctx context.Context, _ *river.Job[HealthCheckAr
 	for i := range services {
 		svc := &services[i]
 
-		if svc.Name == "" || svc.ManifestJSON == "" {
-			if _, hasContainer := running[svc.Name]; !hasContainer {
-				w.h.db.Delete(svc)
-			}
-			continue
-		}
 		if svc.Status == models.ServiceStatusDeploying {
-			if _, hasContainer := running[svc.Name]; !hasContainer && time.Since(svc.UpdatedAt) > 10*time.Minute {
-				w.h.db.Delete(svc)
+			if err := ExpireDeploy(ctx, w.h.db, svc); err != nil {
+				w.h.log.Warnw("jobs", "healthcheck: expire deploy", "service", svc.Name, "error", err)
 			}
 			continue
 		}
-		if svc.Status == models.ServiceStatusRestarting {
+		// Never deployed, so there is nothing to restart.
+		if svc.Name == "" || svc.ManifestJSON == "" {
 			continue
 		}
 		if svc.WorkerID != "" {

@@ -152,3 +152,8 @@ service also sits on the proxy network, so:
   containers are recreated, so restart exposed stacks after upgrading. Podman has no such priority.
 - Pairs that already exist are not undone. Look for public services named like a Compose service and
   rename them.
+
+## Failed deploys
+
+A service whose first deploy fails stays, with the error, and keeps its name until you delete it. A
+deploy that has not finished after 20 minutes is marked as failed by the health check.
