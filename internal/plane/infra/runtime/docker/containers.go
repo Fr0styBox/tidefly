@@ -45,6 +45,7 @@ func (d *Runtime) ListContainers(ctx context.Context, all bool) ([]runtime.Conta
 		for _, m := range c.Mounts {
 			mounts = append(
 				mounts, runtime.Mount{
+					Volume:      m.Name,
 					Source:      m.Name,
 					Destination: m.Destination,
 					Mode:        m.Mode,
@@ -103,7 +104,7 @@ func (d *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 	}
 	mounts := make([]runtime.Mount, len(inspect.Mounts))
 	for i, m := range inspect.Mounts {
-		mounts[i] = runtime.Mount{Source: m.Source, Destination: m.Destination, Mode: m.Mode, RW: m.RW}
+		mounts[i] = runtime.Mount{Volume: m.Name, Source: m.Source, Destination: m.Destination, Mode: m.Mode, RW: m.RW}
 	}
 	networks := make([]string, 0, len(inspect.NetworkSettings.Networks))
 	for n := range inspect.NetworkSettings.Networks {

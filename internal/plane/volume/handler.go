@@ -3,7 +3,6 @@ package volume
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/codifystudios/tidefly/internal/plane/access"
 	"github.com/codifystudios/tidefly/internal/plane/deploy"
@@ -42,8 +41,7 @@ type containersInput struct {
 type containersOutput struct{ Body []containerRef }
 
 func (h *Handler) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
-	userID := access.UserID(ctx)
-	if userID == "" {
+	if access.UserID(ctx) == "" {
 		return nil, huma.Error401Unauthorized("unauthorized")
 	}
 	list, err := h.runtime.ListVolumes(ctx)
@@ -56,42 +54,15 @@ func (h *Handler) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
 			managed = append(managed, v)
 		}
 	}
-	if access.IsAdmin(ctx) {
-		return &listOutput{Body: managed}, nil
+	scope, err := h.access.Scope(ctx)
+	if err != nil {
+		return nil, err
 	}
-	allowed, err := h.access.AllowedNetworks(userID)
+	visible, err := h.access.VisibleVolumes(ctx, h.runtime, scope, managed)
 	if err != nil {
 		return nil, fmt.Errorf("check access: %w", err)
 	}
-	allContainers, err := h.runtime.ListContainers(ctx, true)
-	if err != nil {
-		return nil, fmt.Errorf("list containers: %w", err)
-	}
-	allowedVolumes := make(map[string]struct{})
-	for _, ct := range allContainers {
-		if access.IsInternal(ct.Labels) {
-			continue
-		}
-		if !access.NetworkAllowed(ct.Networks, allowed) {
-			continue
-		}
-		details, err := h.runtime.GetContainer(ctx, ct.ID)
-		if err != nil {
-			continue
-		}
-		for _, m := range details.Mounts {
-			if m.Source != "" {
-				allowedVolumes[m.Source] = struct{}{}
-			}
-		}
-	}
-	filtered := make([]runtime.Volume, 0, len(managed))
-	for _, v := range managed {
-		if _, ok := allowedVolumes[v.Name]; ok {
-			filtered = append(filtered, v)
-		}
-	}
-	return &listOutput{Body: filtered}, nil
+	return &listOutput{Body: visible}, nil
 }
 
 func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, error) {
@@ -99,6 +70,9 @@ func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, er
 	h.log.Audit(ctx, logger.AuditEntry{Action: logger.AuditVolumeDelete, ResourceID: input.ID, Success: err == nil})
 	if err != nil {
 		return nil, fmt.Errorf("delete volume: %w", err)
+	}
+	if err := h.access.ReleaseVolume(ctx, input.ID); err != nil {
+		return nil, err
 	}
 	h.bus.Publish(eventbus.Event{
 		Type:    eventbus.EventVolumeDeleted,
@@ -113,24 +87,14 @@ func (h *Handler) containers(ctx context.Context, input *containersInput) (*cont
 	if err != nil {
 		return nil, err
 	}
-	cs, err := h.runtime.ListContainers(ctx, true)
+	users, err := runtime.VolumeUsers(ctx, h.runtime)
 	if err != nil {
-		return nil, fmt.Errorf("list containers: %w", err)
+		return nil, err
 	}
 	refs := make([]containerRef, 0)
-	for _, ct := range cs {
-		details, err := h.runtime.GetContainer(ctx, ct.ID)
-		if err != nil {
-			continue
-		}
-		if !scope.Container(ct.Labels, ct.Networks) {
-			continue
-		}
-		for _, m := range details.Mounts {
-			if strings.Contains(m.Source, input.ID) {
-				refs = append(refs, containerRef{ID: ct.ID, Name: ct.Name})
-				break
-			}
+	for _, c := range users {
+		if c.MountsVolume(input.ID) && scope.Container(c.Labels, c.Networks) {
+			refs = append(refs, containerRef{ID: c.ID, Name: c.Name})
 		}
 	}
 	return &containersOutput{Body: refs}, nil

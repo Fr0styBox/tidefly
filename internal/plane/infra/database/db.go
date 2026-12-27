@@ -42,7 +42,7 @@ func AutoMigrate(database *gorm.DB) error {
 	if err := hashRegistrationTokens(database); err != nil {
 		return fmt.Errorf("hash registration tokens: %w", err)
 	}
-	return database.AutoMigrate(
+	if err := database.AutoMigrate(
 		// Auth & Users
 		&models.User{},
 		// Projects
@@ -72,5 +72,13 @@ func AutoMigrate(database *gorm.DB) error {
 		// Backups
 		&models.BackupConfig{},
 		&models.BackupRecord{},
-	)
+		// Volumes
+		&models.VolumeOwner{},
+	); err != nil {
+		return err
+	}
+	if err := recordVolumeOwners(database); err != nil {
+		return fmt.Errorf("record volume owners: %w", err)
+	}
+	return nil
 }

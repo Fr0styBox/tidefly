@@ -146,6 +146,7 @@ func (p *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 			MemorySwap *int64  `json:"MemorySwap"`
 		} `json:"HostConfig"`
 		Mounts []struct {
+			Name        *string `json:"Name"`
 			Source      *string `json:"Source"`
 			Destination *string `json:"Destination"`
 			Mode        *string `json:"Mode"`
@@ -197,6 +198,7 @@ func (p *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 	for _, m := range inspect.Mounts {
 		mounts = append(
 			mounts, runtime.Mount{
+				Volume:      derefStr(m.Name),
 				Source:      derefStr(m.Source),
 				Destination: derefStr(m.Destination),
 				Mode:        derefStr(m.Mode),

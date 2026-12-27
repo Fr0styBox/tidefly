@@ -3,6 +3,7 @@ package image
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/codifystudios/tidefly/internal/plane/access"
@@ -43,13 +44,32 @@ type containersOutput struct {
 	Body []imageContainerRef
 }
 
-// list returns all non-internal images.
-// Internal filtering is done inside runtime.ListImages via container labels.
+// list returns the images; members get those their containers run.
 func (h *Handler) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
 	list, err := h.runtime.ListImages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list images: %w", err)
 	}
+	scope, err := h.access.Scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if scope.Admin {
+		return &listOutput{Body: list}, nil
+	}
+	cs, err := h.runtime.ListContainers(ctx, true)
+	if err != nil {
+		return nil, fmt.Errorf("list containers: %w", err)
+	}
+	used := make(map[string]bool)
+	for _, c := range cs {
+		if scope.Container(c.Labels, c.Networks) {
+			used[c.Image] = true
+		}
+	}
+	list = slices.DeleteFunc(list, func(img runtime.Image) bool {
+		return !slices.ContainsFunc(img.Tags, func(tag string) bool { return used[tag] })
+	})
 	return &listOutput{Body: list}, nil
 }
 

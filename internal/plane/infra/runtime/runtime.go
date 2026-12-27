@@ -104,6 +104,9 @@ type Port struct {
 }
 
 type Mount struct {
+	// Volume is the name of the mounted volume, empty for other mounts. Source
+	// is a path on the host for those of a single container.
+	Volume      string `json:"volume,omitempty"`
 	Source      string `json:"source"`
 	Destination string `json:"destination"`
 	Mode        string `json:"mode"`

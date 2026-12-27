@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/codifystudios/tidefly/internal/plane/access"
@@ -165,50 +166,14 @@ func (h *Handler) fetchVolumes(ctx context.Context, isAdmin bool, scope access.S
 		setErr(err)
 		return
 	}
-	if isAdmin {
-		filtered := make([]runtime.Volume, 0, len(vols))
-		for _, v := range vols {
-			if access.IsManaged(v.Labels) {
-				filtered = append(filtered, v)
-			}
-		}
-		mu.Lock()
-		*out = filtered
-		mu.Unlock()
-		return
-	}
-	cs, err := h.runtime.ListContainers(ctx, true)
+	managed := slices.DeleteFunc(vols, func(v runtime.Volume) bool { return !access.IsManaged(v.Labels) })
+	visible, err := access.NewStore(h.db).VisibleVolumes(ctx, h.runtime, scope, managed)
 	if err != nil {
-		mu.Lock()
-		*out = []runtime.Volume{}
-		mu.Unlock()
+		setErr(err)
 		return
-	}
-	allowedVols := make(map[string]struct{})
-	for _, ct := range cs {
-		if access.IsInternal(ct.Labels) || !scope.Container(ct.Labels, ct.Networks) {
-			continue
-		}
-		details, err := h.runtime.GetContainer(ctx, ct.ID)
-		if err != nil {
-			continue
-		}
-		for _, m := range details.Mounts {
-			if m.Source != "" {
-				allowedVols[m.Source] = struct{}{}
-			}
-		}
-	}
-	filtered := make([]runtime.Volume, 0, len(vols))
-	for _, v := range vols {
-		if access.IsManaged(v.Labels) {
-			if _, ok := allowedVols[v.Name]; ok {
-				filtered = append(filtered, v)
-			}
-		}
 	}
 	mu.Lock()
-	*out = filtered
+	*out = visible
 	mu.Unlock()
 }
 

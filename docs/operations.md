@@ -88,3 +88,10 @@ Do both steps together: with the variable but without the line, Traefik loses al
 
 Back up the database first. Installer builds from before 2026-12-28 delete the volumes, database
 included, when any step fails.
+
+## Volumes
+
+A volume belongs to the project that first deployed it, also after its service is gone. Another
+project cannot mount it, and a volume that existed before without any owner cannot be taken by name.
+Deleting the volume as administrator releases the name. A service deployed outside a project may
+mount any volume.
