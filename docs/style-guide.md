@@ -99,9 +99,9 @@ Libraries depend on the standard library where they can and are licensed Apache-
 
 ## Web
 
-- React, Refine and shadcn/ui, built with Vite.
+- Tidefly uses SvelteKit with Svelte 5 and shadcn-svelte.
 - The API client is generated from the OpenAPI document, not written by hand.
-- Lint and format with oxlint and oxfmt.
+- Lint and format with Biome.
 - The 500 line limit applies.
 
 ## Commits and pull requests

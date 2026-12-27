@@ -10,11 +10,10 @@ Each phase is a [milestone](https://github.com/codifystudios/tidefly/milestones)
 | 4 Wiring and cleanup | Uber Fx, Cobra, dead code | `fx.ValidateApp` passes in a test |
 | 5 Architecture | modules per feature, go-jet, SQL migrations, size limits in CI | the rule check passes |
 | 6 podkit | Podman through podkit in plane and agent | the own client is gone |
-| 7 Dashboard | React, Refine, shadcn/ui next to the Svelte app | all pages replaced |
+| 7 Dashboard | SvelteKit kept: update, review, smaller bundle | the review is worked off |
 | 8 Release | coverage gate, docs, first alpha | 80 % of the business logic covered |
 | 9 swellfin | optional Git provider from [swellfin](https://github.com/codifystudios/swellfin) | the installer offers it |
 
-Phases 1 to 3 come first: fixes, tests and a committed API description. Phase 7 then runs alongside
-phases 4 to 6.
+The backend comes first: phases 1 to 6. Phase 7 follows.
 
 Phase 9 needs a Git integration and a service API in swellfin first.

@@ -33,7 +33,6 @@ is created on startup by GORM.
 | Database | GORM, AutoMigrate | go-jet on pgx, SQL migrations |
 | Jobs | River | unchanged |
 | Podman | own HTTP client | [podkit](https://github.com/codifystudios/podkit) |
-| Dashboard | SvelteKit | React, Refine, shadcn/ui |
 | Command line | plain arguments | Cobra |
 
 The steps are in the [roadmap](../ROADMAP.md).
