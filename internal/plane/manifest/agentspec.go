@@ -6,14 +6,9 @@ import (
 	agentpb "github.com/codifystudios/tidefly/internal/proto"
 )
 
-// proxyNetwork mirrors the constant of the same name in internal/jobs —
-// duplicated here rather than imported to avoid manifest depending on jobs
-// (jobs already depends on manifest; the reverse would cycle).
-const proxyNetwork = "tidefly_proxy"
-
 // ToCmdDeploy converts a ResolvedManifest into an agentpb.CmdDeploy for
 // sending to a remote worker — the worker-hosted counterpart of
-// ToContainerSpec (which targets the local runtime.Runtime instead). This
+// toContainerSpec (which targets the local runtime.Runtime instead). This
 // is the single source of truth for the mapping; internal/jobs previously
 // had its own near-duplicate (resolvedToDeployCmd) which has been removed
 // in favor of this.
@@ -64,7 +59,7 @@ func ToCmdDeploy(svc *models.Service, r *ResolvedManifest, hostPort int32) *agen
 		},
 		Limits:  limits,
 		Volumes: volumes,
-		Network: proxyNetwork, // safe: the agent creates it on the worker if missing
+		Network: ProxyNetwork, // safe: the agent creates it on the worker if missing
 	}
 }
 

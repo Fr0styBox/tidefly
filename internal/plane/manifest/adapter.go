@@ -8,8 +8,8 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
-// ToContainerSpec converts a ResolvedManifest into a runtime.ContainerSpec.
-func ToContainerSpec(r *ResolvedManifest, networkName string, isPodman bool) runtime.ContainerSpec {
+// toContainerSpec converts a ResolvedManifest into a runtime.ContainerSpec.
+func toContainerSpec(r *ResolvedManifest, networkName string, isPodman bool) runtime.ContainerSpec {
 	image := qualifyImageManifest(r.Container.Image, isPodman)
 
 	env := make([]string, 0, len(r.Container.Env))

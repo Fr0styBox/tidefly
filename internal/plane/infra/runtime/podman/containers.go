@@ -362,16 +362,19 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		"named_volumes":  namedVolumes,
 		"restart_policy": restart,
 		"netns":          map[string]any{"nsmode": "bridge"},
-		"networks":       map[string]any{spec.Network: map[string]any{}},
 	}
-	if l := spec.Link; l != nil {
-		// An existing network is not an error for the create call below.
-		_ = p.CreateNetwork(ctx, l.Network)
-		body["networks"] = map[string]any{
-			spec.Network: map[string]any{},
-			l.Network:    map[string]any{"aliases": []string{l.Alias}},
+	networks := map[string]any{spec.Network: map[string]any{}}
+	if spec.Alias != "" {
+		networks[spec.Network] = map[string]any{"aliases": []string{spec.Alias}}
+	}
+	for _, l := range []*runtime.NetworkLink{spec.Link, spec.Expose} {
+		if l != nil {
+			// An existing network is not an error for the create call below.
+			_ = p.CreateNetwork(ctx, l.Network)
+			networks[l.Network] = map[string]any{"aliases": []string{l.Alias}}
 		}
 	}
+	body["networks"] = networks
 	if len(cmd) > 0 {
 		body["command"] = cmd
 	}

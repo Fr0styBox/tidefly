@@ -120,7 +120,7 @@ func (w *DeployWorker) deploy(
 		return nil
 	}
 
-	primaryNet, err := w.h.primaryNetwork(ctx, svc.ProjectID)
+	primaryNet, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
 	if err != nil {
 		w.h.markFailed(svc, err)
 		return err
@@ -142,20 +142,11 @@ func (w *DeployWorker) deploy(
 	}
 
 	isPodman := w.h.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(resolved, primaryNet, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
-	spec.Labels["tidefly.service"] = svc.Name
-	spec.Labels["tidefly.project"] = svc.ProjectID
+	spec := manifest.Container(svc, resolved, svc.Name, primaryNet, isPodman)
 
 	if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
 		w.h.markFailed(svc, err)
 		return fmt.Errorf("create container: %w", err)
-	}
-
-	if raw.Spec.Expose != nil && primaryNet != proxyNetwork {
-		if err := w.h.rt.ConnectNetwork(ctx, svc.Name, proxyNetwork); err != nil {
-			w.h.log.Warnw("jobs", "failed to connect container to proxy network", "service", svc.Name, "error", err)
-		}
 	}
 
 	// Traefik picks up the route automatically via HTTP Provider — no explicit registration needed.

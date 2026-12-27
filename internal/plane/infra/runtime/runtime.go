@@ -68,6 +68,10 @@ type ContainerSpec struct {
 	Network string
 	// Link joins a second network where peers find the container by an alias.
 	Link *NetworkLink
+	// Alias is a second name of the container on Network.
+	Alias string
+	// Expose joins the proxy network as well.
+	Expose *NetworkLink
 }
 
 // NetworkLink is a network and the name of the container on it.

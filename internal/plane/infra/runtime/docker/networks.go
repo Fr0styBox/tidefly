@@ -75,3 +75,10 @@ func (d *Runtime) join(ctx context.Context, containerID string, l *runtime.Netwo
 	}
 	return nil
 }
+
+func aliases(name string) []string {
+	if name == "" {
+		return nil
+	}
+	return []string{name}
+}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
+	"github.com/codifystudios/tidefly/internal/plane/models"
 )
 
 func TestHealthchecksAreOnlyAddedOnRequest(t *testing.T) {
@@ -25,7 +26,7 @@ func TestHealthchecksAreOnlyAddedOnRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := manifest.ToContainerSpec(resolved, "net", false).Healthcheck != nil; got != c.added {
+		if got := manifest.Container(&models.Service{Name: "web"}, resolved, "web", "net", false).Healthcheck != nil; got != c.added {
 			t.Errorf("%s: healthcheck added = %v, want %v", name, got, c.added)
 		}
 	}

@@ -34,12 +34,14 @@ func (r *Reconciler) rolling(ctx context.Context, svc *models.Service, resolved 
 	}
 
 	isPodman := r.rt.Type() == runtime.RuntimePodman
+	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
+	if err != nil {
+		return fmt.Errorf("rolling: %w", err)
+	}
 
 	// Nothing running → simple deploy
 	if len(current) == 0 {
-		spec := manifest.ToContainerSpec(resolved, proxyNetwork, isPodman)
-		spec.Labels["tidefly.service-id"] = svc.ID.String()
-		spec.Labels["tidefly.service"] = svc.Name
+		spec := manifest.Container(svc, resolved, svc.Name, network, isPodman)
 		return r.rt.CreateContainer(ctx, spec)
 	}
 
@@ -47,12 +49,7 @@ func (r *Reconciler) rolling(ctx context.Context, svc *models.Service, resolved 
 	for i, old := range current {
 		newName := fmt.Sprintf("%s-roll-%d-%d", svc.Name, time.Now().Unix(), i)
 
-		newResolved := *resolved
-		newResolved.Name = newName
-
-		spec := manifest.ToContainerSpec(&newResolved, proxyNetwork, isPodman)
-		spec.Labels["tidefly.service-id"] = svc.ID.String()
-		spec.Labels["tidefly.service"] = svc.Name
+		spec := manifest.Container(svc, resolved, newName, network, isPodman)
 		spec.Labels["tidefly.rolling-index"] = fmt.Sprintf("%d", i)
 
 		r.log.Info("reconciler", fmt.Sprintf("rolling: %q replica %d/%d starting (%s)", svc.Name, i+1, len(current), newName))
@@ -78,12 +75,7 @@ func (r *Reconciler) rolling(ctx context.Context, svc *models.Service, resolved 
 	// Scale up to desired if needed
 	for i := len(current); i < desiredReplicas; i++ {
 		newName := fmt.Sprintf("%s-%d", svc.Name, i+1)
-		newResolved := *resolved
-		newResolved.Name = newName
-
-		spec := manifest.ToContainerSpec(&newResolved, proxyNetwork, isPodman)
-		spec.Labels["tidefly.service-id"] = svc.ID.String()
-		spec.Labels["tidefly.service"] = svc.Name
+		spec := manifest.Container(svc, resolved, newName, network, isPodman)
 
 		if err := r.rt.CreateContainer(ctx, spec); err != nil {
 			r.log.Error("reconciler", fmt.Sprintf("rolling: scale-up replica %d failed", i+1), err)

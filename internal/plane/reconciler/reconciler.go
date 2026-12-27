@@ -23,7 +23,6 @@ const (
 	healDelay        = 2 * time.Second
 	healthTimeout    = 60 * time.Second
 	stuckDeployAfter = 10 * time.Minute
-	proxyNetwork     = "tidefly_proxy"
 	colLastError     = "last_error"
 )
 
@@ -359,12 +358,14 @@ func (r *Reconciler) heal(ctx context.Context, svc *models.Service, resolved *ma
 		}
 	}
 
+	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
+	if err != nil {
+		r.log.Error("reconciler", fmt.Sprintf("heal: network of %q", svc.Name), err)
+		return
+	}
 	r.removeContainers(ctx, svc.ID)
 
-	isPodman := r.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(resolved, proxyNetwork, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
-	spec.Labels["tidefly.service"] = svc.Name
+	spec := manifest.Container(svc, resolved, svc.Name, network, r.rt.Type() == runtime.RuntimePodman)
 
 	if err := r.rt.CreateContainer(ctx, spec); err != nil {
 		r.log.Error("reconciler", fmt.Sprintf("heal: create failed for %q", svc.Name), err)
@@ -380,13 +381,12 @@ func (r *Reconciler) heal(ctx context.Context, svc *models.Service, resolved *ma
 
 func (r *Reconciler) scaleUp(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest, current int) {
 	newName := fmt.Sprintf("%s-%d", svc.Name, current+1)
-	newResolved := *resolved
-	newResolved.Name = newName
-
-	isPodman := r.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(&newResolved, proxyNetwork, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
-	spec.Labels["tidefly.service"] = svc.Name
+	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
+	if err != nil {
+		r.log.Error("reconciler", fmt.Sprintf("scale up: network of %q", svc.Name), err)
+		return
+	}
+	spec := manifest.Container(svc, resolved, newName, network, r.rt.Type() == runtime.RuntimePodman)
 
 	r.log.Info("reconciler", fmt.Sprintf("scale up: %s %d→%d", svc.Name, current, current+1))
 	if err := r.rt.CreateContainer(ctx, spec); err != nil {
@@ -441,12 +441,14 @@ func (r *Reconciler) update(ctx context.Context, svc *models.Service, resolved *
 func (r *Reconciler) redeploy(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) {
 	r.log.Info("reconciler", fmt.Sprintf("redeploy: %q (config drift)", svc.Name))
 	r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
+	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
+	if err != nil {
+		r.log.Error("reconciler", fmt.Sprintf("redeploy: network of %q", svc.Name), err)
+		return
+	}
 	r.removeContainers(ctx, svc.ID)
 
-	isPodman := r.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(resolved, proxyNetwork, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
-	spec.Labels["tidefly.service"] = svc.Name
+	spec := manifest.Container(svc, resolved, svc.Name, network, r.rt.Type() == runtime.RuntimePodman)
 
 	if err := r.rt.CreateContainer(ctx, spec); err != nil {
 		r.log.Error("reconciler", fmt.Sprintf("redeploy failed for %q", svc.Name), err)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/converter"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
+	"github.com/codifystudios/tidefly/internal/plane/models"
 )
 
 const stack = `services:
@@ -66,7 +67,7 @@ func TestComposeSingleService(t *testing.T) {
 	if m.Spec.Link != nil {
 		t.Error("a single service is linked, so it cannot run on a worker")
 	}
-	if spec := manifest.ToContainerSpec(resolved, "n", false); spec.Healthcheck != nil || spec.Restart != "no" {
+	if spec := manifest.Container(&models.Service{Name: "one"}, resolved, "one", "n", false); spec.Healthcheck != nil || spec.Restart != "no" {
 		t.Errorf("healthcheck = %+v, restart = %q", spec.Healthcheck, spec.Restart)
 	}
 }

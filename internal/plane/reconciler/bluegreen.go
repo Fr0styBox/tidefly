@@ -20,21 +20,15 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 	currentSlot := svc.ActiveSlotName
 	newSlot := nextSlot(currentSlot)
 
-	oldName := svc.Name
-	if currentSlot != "" {
-		oldName = fmt.Sprintf("%s-%s", svc.Name, currentSlot)
-	}
 	newName := fmt.Sprintf("%s-%s", svc.Name, newSlot)
 
 	r.log.Info("reconciler", fmt.Sprintf("blue-green: %q starting new slot=%s", svc.Name, newSlot))
 
-	newResolved := *resolved
-	newResolved.Name = newName
-
-	isPodman := r.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(&newResolved, proxyNetwork, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
-	spec.Labels["tidefly.service"] = svc.Name
+	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
+	if err != nil {
+		return fmt.Errorf("blue-green: %w", err)
+	}
+	spec := manifest.Container(svc, resolved, newName, network, r.rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 
 	if err := r.rt.CreateContainer(ctx, spec); err != nil {
@@ -53,7 +47,7 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 		route := ingress.Route{
 			ServiceName: svc.Name,
 			Domain:      resolved.Expose.Domain,
-			Upstream:    fmt.Sprintf("%s:%d", newName, resolved.Expose.Port),
+			Upstream:    fmt.Sprintf("%s:%d", svc.Name, resolved.Expose.Port),
 			TLS:         resolved.Expose.TLS,
 			WWW:         resolved.Expose.WWW,
 		}
@@ -64,16 +58,12 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 		}
 	}
 
-	// Remove old slot after traffic switched
+	// Everything else of the service goes, also what a heal left under its plain name.
 	if containers, err := r.rt.ListContainers(ctx, true); err == nil {
-		for _, ct := range containers {
-			isOld := ct.Name == oldName ||
-				(ct.Labels["tidefly.service"] == svc.Name && ct.Labels["tidefly.slot"] == currentSlot)
-			if isOld {
-				_ = r.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
-				_ = r.rt.DeleteContainer(ctx, ct.ID, true)
-				r.log.Info("reconciler", fmt.Sprintf("blue-green: removed old slot %q", ct.Name))
-			}
+		for _, ct := range manifest.Others(containers, svc.ID.String(), newName) {
+			_ = r.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
+			_ = r.rt.DeleteContainer(ctx, ct.ID, true)
+			r.log.Info("reconciler", fmt.Sprintf("blue-green: removed old container %q", ct.Name))
 		}
 	}
 

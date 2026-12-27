@@ -220,7 +220,7 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		},
 		&dockernetwork.NetworkingConfig{
 			EndpointsConfig: map[string]*dockernetwork.EndpointSettings{
-				spec.Network: {},
+				spec.Network: {Aliases: aliases(spec.Alias)},
 			},
 		},
 		nil,
@@ -230,7 +230,10 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		return fmt.Errorf("docker create container %q: %w", spec.Name, err)
 	}
 
-	if l := spec.Link; l != nil {
+	for _, l := range []*runtime.NetworkLink{spec.Link, spec.Expose} {
+		if l == nil {
+			continue
+		}
 		if err := d.join(ctx, resp.ID, l); err != nil {
 			return err
 		}

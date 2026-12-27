@@ -40,20 +40,15 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 	currentSlot := svc.ActiveSlotName
 	newSlot := nextSlot(currentSlot)
 
-	oldName := svc.Name
-	if currentSlot != "" {
-		oldName = fmt.Sprintf("%s-%s", svc.Name, currentSlot)
-	}
 	newName := fmt.Sprintf("%s-%s", svc.Name, newSlot)
 
 	h.log.Info("jobs", fmt.Sprintf("blue-green: starting %q slot=%s", newName, newSlot))
 
-	newResolved := *resolved
-	newResolved.Name = newName
-
-	isPodman := h.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(&newResolved, proxyNetwork, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
+	network, err := manifest.Network(ctx, h.db, h.rt, svc.ProjectID)
+	if err != nil {
+		return err
+	}
+	spec := manifest.Container(svc, resolved, newName, network, h.rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 
 	if err := h.rt.CreateContainer(ctx, spec); err != nil {
@@ -70,7 +65,7 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 		route := ingress.Route{
 			ServiceName: svc.Name,
 			Domain:      resolved.Expose.Domain,
-			Upstream:    fmt.Sprintf("%s:%d", newName, resolved.Expose.Port),
+			Upstream:    fmt.Sprintf("%s:%d", svc.Name, resolved.Expose.Port),
 			TLS:         resolved.Expose.TLS,
 			WWW:         resolved.Expose.WWW,
 		}
@@ -82,16 +77,12 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 		h.log.Info("jobs", fmt.Sprintf("blue-green: traffic switched to %q", newName))
 	}
 
-	// Remove old slot containers
+	// Everything else of the service goes, also what a heal left under its plain name.
 	if containers, err := h.rt.ListContainers(ctx, true); err == nil {
-		for _, ct := range containers {
-			isOldByName := ct.Name == oldName
-			isOldByLabel := ct.Labels["tidefly.service"] == svc.Name && ct.Labels["tidefly.slot"] == currentSlot
-			if isOldByName || isOldByLabel {
-				_ = h.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
-				_ = h.rt.DeleteContainer(ctx, ct.ID, true)
-				h.log.Info("jobs", fmt.Sprintf("blue-green: removed old container %q", ct.Name))
-			}
+		for _, ct := range manifest.Others(containers, svc.ID.String(), newName) {
+			_ = h.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
+			_ = h.rt.DeleteContainer(ctx, ct.ID, true)
+			h.log.Info("jobs", fmt.Sprintf("blue-green: removed old container %q", ct.Name))
 		}
 	}
 

@@ -61,8 +61,10 @@ type ResolvedManifest struct {
 	Namespace string
 	Labels    map[string]string
 
-	Container   ResolvedContainer
-	Expose      ResolvedExpose
+	Container ResolvedContainer
+	Expose    ResolvedExpose
+	// Exposed is set when the manifest asks for a route.
+	Exposed     bool
 	Health      ResolvedHealth
 	Scaling     ResolvedScaling
 	DependsOn   []string
@@ -190,6 +192,7 @@ func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 		expose.Port = detectPort(image)
 	}
 	r.Expose = expose
+	r.Exposed = m.Spec.Expose != nil
 
 	health := ResolvedHealth{
 		Interval:     defaults.Interval,

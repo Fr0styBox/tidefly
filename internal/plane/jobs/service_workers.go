@@ -22,8 +22,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const proxyNetwork = "tidefly_proxy"
-
 // ── Job Arg Types ─────────────────────────────────────────────────────────────
 
 type DeployArgs struct {
@@ -177,44 +175,6 @@ func (h *ServiceWorkers) removeContainers(ctx context.Context, serviceID uuid.UU
 	}
 }
 
-func (h *ServiceWorkers) ensureNetwork(ctx context.Context, name string) error {
-	if err := h.rt.CreateNetwork(ctx, name); err != nil {
-		if strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "409") {
-			return nil
-		}
-		return err
-	}
-	return nil
-}
-
-func (h *ServiceWorkers) resolveProjectNetwork(projectID string) (string, error) {
-	if projectID == "" {
-		return "", nil
-	}
-	var project models.Project
-	if err := h.db.First(&project, "id = ?", projectID).Error; err != nil {
-		return "", fmt.Errorf("project %q not found: %w", projectID, err)
-	}
-	return project.NetworkName, nil
-}
-
-func (h *ServiceWorkers) primaryNetwork(ctx context.Context, projectID string) (string, error) {
-	if err := h.ensureNetwork(ctx, proxyNetwork); err != nil {
-		return "", err
-	}
-	projectNet, err := h.resolveProjectNetwork(projectID)
-	if err != nil {
-		return "", err
-	}
-	if projectNet == "" {
-		return proxyNetwork, nil
-	}
-	if err := h.ensureNetwork(ctx, projectNet); err != nil {
-		return "", err
-	}
-	return projectNet, nil
-}
-
 func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service) error {
 	if svc.ManifestJSON == "" {
 		return fmt.Errorf("no manifest stored")
@@ -227,28 +187,17 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 	if err != nil {
 		return fmt.Errorf("resolve: %w", err)
 	}
-	primaryNet, err := h.primaryNetwork(ctx, svc.ProjectID)
+	primaryNet, err := manifest.Network(ctx, h.db, h.rt, svc.ProjectID)
 	if err != nil {
 		return err
 	}
 	h.removeContainers(ctx, svc.ID)
 
 	isPodman := h.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(resolved, primaryNet, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
-	spec.Labels["tidefly.service"] = svc.Name
-	spec.Labels["tidefly.project"] = svc.ProjectID
+	spec := manifest.Container(svc, resolved, svc.Name, primaryNet, isPodman)
 
 	time.Sleep(2 * time.Second)
-	if err := h.rt.CreateContainer(ctx, spec); err != nil {
-		return err
-	}
-	if raw.Spec.Expose != nil && primaryNet != proxyNetwork {
-		if err := h.rt.ConnectNetwork(ctx, svc.Name, proxyNetwork); err != nil {
-			h.log.Warnw("jobs", "failed to connect to proxy network", "service", svc.Name, "error", err)
-		}
-	}
-	return nil
+	return h.rt.CreateContainer(ctx, spec)
 }
 
 func (h *ServiceWorkers) buildImage(ctx context.Context, result *converter.Result) error {
@@ -443,7 +392,11 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		}
 	}
 
-	primaryNet, _ := w.h.primaryNetwork(ctx, svc.ProjectID)
+	primaryNet, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
+	if err != nil {
+		w.h.markFailed(&svc, err)
+		return err
+	}
 
 	switch resolved.Scaling.Strategy {
 	case "blue-green":
@@ -454,18 +407,10 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 	default:
 		w.h.removeContainers(ctx, svc.ID)
 		isPodman := w.h.rt.Type() == runtime.RuntimePodman
-		spec := manifest.ToContainerSpec(resolved, primaryNet, isPodman)
-		spec.Labels["tidefly.service-id"] = svc.ID.String()
-		spec.Labels["tidefly.service"] = svc.Name
-		spec.Labels["tidefly.project"] = svc.ProjectID
+		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
 		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
 			w.h.markFailed(&svc, err)
 			return fmt.Errorf("create container: %w", err)
-		}
-		if raw.Spec.Expose != nil && primaryNet != proxyNetwork {
-			if err := w.h.rt.ConnectNetwork(ctx, svc.Name, proxyNetwork); err != nil {
-				w.h.log.Warnw("jobs", "failed to connect to proxy network", "service", svc.Name, "error", err)
-			}
 		}
 	}
 
@@ -535,24 +480,19 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 			return err
 		}
 	} else if p.Image != "" {
-		w.h.removeContainers(ctx, svc.ID)
-		primaryNet, _ := w.h.primaryNetwork(ctx, svc.ProjectID)
 		resolved, err := manifest.Resolve(&raw)
 		if err != nil {
 			return fmt.Errorf("resolve: %w", err)
 		}
+		primaryNet, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
+		if err != nil {
+			return err
+		}
+		w.h.removeContainers(ctx, svc.ID)
 		isPodman := w.h.rt.Type() == runtime.RuntimePodman
-		spec := manifest.ToContainerSpec(resolved, primaryNet, isPodman)
-		spec.Labels["tidefly.service-id"] = svc.ID.String()
-		spec.Labels["tidefly.service"] = svc.Name
-		spec.Labels["tidefly.project"] = svc.ProjectID
+		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
 		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
 			return fmt.Errorf("create container: %w", err)
-		}
-		if raw.Spec.Expose != nil && primaryNet != proxyNetwork {
-			if err := w.h.rt.ConnectNetwork(ctx, svc.Name, proxyNetwork); err != nil {
-				w.h.log.Warnw("jobs", "proxy network connect failed", "service", svc.Name, "error", err)
-			}
 		}
 	}
 
@@ -1036,11 +976,12 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 }
 
 func (w *AutoscaleWorker) scaleUp(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest, current int) error {
-	newResolved := *resolved
-	newResolved.Name = fmt.Sprintf("%s-%d", svc.Name, current+1)
-	isPodman := w.h.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(&newResolved, proxyNetwork, isPodman)
-	spec.Labels["tidefly.service-id"] = svc.ID.String()
+	network, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
+	if err != nil {
+		return err
+	}
+	name := fmt.Sprintf("%s-%d", svc.Name, current+1)
+	spec := manifest.Container(svc, resolved, name, network, w.h.rt.Type() == runtime.RuntimePodman)
 	w.h.log.Info("jobs", fmt.Sprintf("autoscale UP: %s %d→%d", svc.Name, current, current+1))
 	return w.h.rt.CreateContainer(ctx, spec)
 }
