@@ -68,6 +68,7 @@ const (
 
 	AuditNetworkDelete AuditAction = "network.delete"
 	AuditVolumeDelete  AuditAction = "volume.delete"
+	AuditVolumeOwner   AuditAction = "volume.owner"
 
 	AuditWebhookCreate AuditAction = "webhooks.create"
 	AuditWebhookUpdate AuditAction = "webhooks.update"
@@ -80,6 +81,7 @@ var auditActionsToNotify = map[AuditAction]bool{
 	AuditAdminUserDelete: true,
 	AuditProjectDelete:   true,
 	AuditVolumeDelete:    true,
+	AuditVolumeOwner:     true,
 	AuditNetworkDelete:   true,
 }
 

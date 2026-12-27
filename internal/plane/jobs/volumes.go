@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,9 +14,17 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 )
 
+// ErrVolumeRefused marks a volume the project may not have. Other errors of
+// CheckVolumes are worth a retry.
+var ErrVolumeRefused = errors.New("volume refused")
+
+func refuse(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrVolumeRefused}, args...)...)
+}
+
 // CheckVolumes rejects volumes that hold the data of another project or of
-// Tidefly, and records the project as owner of the others. Volume names are
-// global, so naming one would mount it.
+// Tidefly. Volume names are global, so naming one would mount it. It writes
+// nothing; ClaimVolumes records the owner once a deploy goes ahead.
 func CheckVolumes(
 	ctx context.Context, db *gorm.DB, rt runtime.Runtime, projectID string, volumes []manifest.VolumeSpec,
 ) error {
@@ -27,7 +36,7 @@ func CheckVolumes(
 	for i, v := range volumes {
 		// Services outside a project are for administrators, who may mount anything.
 		if projectID != "" && strings.HasPrefix(v.Name, "tidefly_") {
-			return fmt.Errorf("volume %q is reserved", v.Name)
+			return refuse("%q is reserved", v.Name)
 		}
 		names[i] = v.Name
 	}
@@ -41,21 +50,25 @@ func CheckVolumes(
 		if !ok {
 			unowned = append(unowned, name)
 		} else if projectID != "" && owner != projectID {
-			return fmt.Errorf("volume %q belongs to another project", name)
+			return refuse("%q belongs to another project", name)
 		}
 	}
 	if projectID != "" && len(unowned) > 0 {
-		if err := checkUnowned(ctx, db, rt, projectID, unowned); err != nil {
-			return err
-		}
+		return checkUnowned(ctx, db, rt, projectID, unowned)
 	}
-	for _, name := range unowned {
-		owner, err := store.ClaimVolume(ctx, name, projectID)
+	return nil
+}
+
+// ClaimVolumes records the project as owner of the volumes that have none.
+func ClaimVolumes(ctx context.Context, db *gorm.DB, projectID string, volumes []manifest.VolumeSpec) error {
+	store := access.NewStore(db)
+	for _, v := range volumes {
+		owner, err := store.ClaimVolume(ctx, v.Name, projectID)
 		if err != nil {
 			return err
 		}
 		if projectID != "" && owner != projectID {
-			return fmt.Errorf("volume %q belongs to another project", name)
+			return refuse("%q belongs to another project", v.Name)
 		}
 	}
 	return nil
@@ -85,12 +98,12 @@ func checkUnowned(
 				continue
 			}
 			if !scope.Container(c.Labels, c.Networks) {
-				return fmt.Errorf("volume %q is in use outside this project", name)
+				return refuse("%q is in use outside this project", name)
 			}
 			mine = true
 		}
 		if !mine && slices.ContainsFunc(existing, func(v runtime.Volume) bool { return v.Name == name }) {
-			return fmt.Errorf("volume %q exists and belongs to nobody; an administrator has to delete it", name)
+			return refuse("%q exists and has no owner; an administrator can assign it to a project", name)
 		}
 	}
 	return nil

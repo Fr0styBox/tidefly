@@ -93,5 +93,7 @@ included, when any step fails.
 
 A volume belongs to the project that first deployed it, also after its service is gone. Another
 project cannot mount it, and a volume that existed before without any owner cannot be taken by name.
-Deleting the volume as administrator releases the name. A service deployed outside a project may
+An administrator assigns a volume to another project, or a left-over one to its project, without
+touching the data: `PUT /api/v1/volumes/{name}/owner` with `{"project_id": "..."}`; an empty ID
+forgets the owner. Deleting the volume releases the name too. A service deployed outside a project may
 mount any volume.

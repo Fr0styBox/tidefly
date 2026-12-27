@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codifystudios/tidefly/internal/plane/access"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
@@ -155,8 +156,8 @@ func (w *RuntimeCleanupWorker) Work(ctx context.Context, job *river.Job[RuntimeC
 		usedImages[c.Image] = c.Name
 		if details, err := w.h.rt.GetContainer(ctx, c.ID); err == nil {
 			for _, m := range details.Mounts {
-				if m.Source != "" {
-					usedVolumes[m.Source] = c.Name
+				if m.Volume != "" {
+					usedVolumes[m.Volume] = c.Name
 				}
 			}
 		}
@@ -203,7 +204,7 @@ func (w *RuntimeCleanupWorker) Work(ctx context.Context, job *river.Job[RuntimeC
 			if !runtime.Owned(v.Labels) || v.CreatedAt.After(cutoff) {
 				continue
 			}
-			if _, inUse := usedVolumes[v.Mountpath]; inUse {
+			if _, inUse := usedVolumes[v.Name]; inUse {
 				continue
 			}
 			if err := w.h.rt.DeleteVolume(ctx, v.Name); err != nil {
@@ -212,6 +213,9 @@ func (w *RuntimeCleanupWorker) Work(ctx context.Context, job *river.Job[RuntimeC
 				}
 				errors++
 				continue
+			}
+			if err := access.NewStore(w.h.db).ReleaseVolume(ctx, v.Name); err != nil {
+				errors++
 			}
 			removed++
 		}

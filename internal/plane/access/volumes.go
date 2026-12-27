@@ -39,6 +39,17 @@ func (s *Store) VolumeOwners(ctx context.Context, names []string) (map[string]st
 	return owners, nil
 }
 
+// SetVolumeOwner gives the volume to a project, whoever had it.
+func (s *Store) SetVolumeOwner(ctx context.Context, name, projectID string) error {
+	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "name"}},
+		DoUpdates: clause.AssignmentColumns([]string{"project_id"}),
+	}).Create(&models.VolumeOwner{Name: name, ProjectID: projectID}).Error; err != nil {
+		return fmt.Errorf("set owner of volume %q: %w", name, err)
+	}
+	return nil
+}
+
 // ReleaseVolume forgets the owner of a deleted volume.
 func (s *Store) ReleaseVolume(ctx context.Context, name string) error {
 	if err := s.db.WithContext(ctx).Delete(&models.VolumeOwner{}, "name = ?", name).Error; err != nil {

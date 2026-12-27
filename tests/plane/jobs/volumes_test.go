@@ -2,9 +2,11 @@ package jobs_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/database"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
@@ -30,7 +32,10 @@ func (m mounted) ListAllContainers(context.Context) ([]runtime.Container, error)
 }
 
 func (m mounted) GetContainer(_ context.Context, id string) (*runtime.ContainerDetails, error) {
-	return m.containers[id], nil
+	if d := m.containers[id]; d != nil {
+		return d, nil
+	}
+	return nil, errors.New("cannot inspect")
 }
 
 func (m mounted) ListVolumes(context.Context) ([]runtime.Volume, error) { return m.volumes, nil }
@@ -68,7 +73,13 @@ func TestCheckVolumes(t *testing.T) {
 		{name: "reserved", project: mine, volume: "tidefly_postgres_data"},
 		{name: "outside a project", project: "", volume: recorded, ok: true},
 	} {
-		err := jobs.CheckVolumes(context.Background(), db, rt, c.project, []manifest.VolumeSpec{{Name: c.volume}})
+		volumes := []manifest.VolumeSpec{{Name: c.volume}}
+		err := jobs.CheckVolumes(context.Background(), db, rt, c.project, volumes)
+		if err == nil {
+			err = jobs.ClaimVolumes(context.Background(), db, c.project, volumes)
+		} else if !errors.Is(err, jobs.ErrVolumeRefused) {
+			t.Errorf("%s: a retry is not worth it, but the error says otherwise: %v", c.name, err)
+		}
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err = %v", c.name, err)
 		}
@@ -93,5 +104,54 @@ func TestStoredManifestsKeepTheirVolumes(t *testing.T) {
 	err := jobs.CheckVolumes(context.Background(), db, mounted{}, other, []manifest.VolumeSpec{{Name: volume}})
 	if err == nil {
 		t.Error("another project took the volume of a deleted service")
+	}
+}
+
+// flaky lists a container that cannot be inspected: gone, or still there.
+type flaky struct {
+	mounted
+	lists *int
+	stays bool
+}
+
+func (f flaky) ListAllContainers(context.Context) ([]runtime.Container, error) {
+	*f.lists++
+	if *f.lists > 1 && !f.stays {
+		return nil, nil
+	}
+	return []runtime.Container{{ID: "broken"}}, nil
+}
+
+func TestCheckVolumesWithAFailingInspect(t *testing.T) {
+	db := open(t)
+	mine := project(t, db)
+	for _, stays := range []bool{false, true} {
+		rt := flaky{lists: new(int), stays: stays}
+		err := jobs.CheckVolumes(context.Background(), db, rt, mine, []manifest.VolumeSpec{{Name: uuid.NewString()}})
+		if (err != nil) != stays || errors.Is(err, jobs.ErrVolumeRefused) {
+			t.Errorf("container still there = %v: err = %v", stays, err)
+		}
+	}
+}
+
+func TestRefusedStackClaimsNothing(t *testing.T) {
+	db := open(t)
+	mine := project(t, db)
+	taken := models.Service{ID: uuid.New(), Name: uuid.NewString()}
+	create(t, db, &taken)
+	first := models.Service{ID: uuid.New(), Name: uuid.NewString(), ProjectID: mine, ManifestService: true}
+	create(t, db, &first)
+	volume := uuid.NewString()
+	withVolume := stackManifest(uuid.NewString())
+	withVolume.Spec.Container.Volumes = []manifest.VolumeSpec{{Name: volume, MountPath: "/data"}}
+
+	_, err := jobs.StackServices(context.Background(), db, mounted{}, first,
+		[]*manifest.ServiceManifest{withVolume, stackManifest(taken.Name)})
+	if err == nil {
+		t.Fatal("the stack went through")
+	}
+	err = db.First(&models.VolumeOwner{}, "name = ?", volume).Error
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("a refused stack claimed its volume: %v", err)
 	}
 }

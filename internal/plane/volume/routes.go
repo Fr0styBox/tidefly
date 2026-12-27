@@ -9,4 +9,5 @@ func (h *Handler) RegisterRoutes(api huma.API, mw huma.Middlewares, adminMw huma
 	huma.Register(api, httpx.Op("volumes-list", "GET", httpx.V1+"/volumes", "List volumes", "Volumes", mw...), h.list)
 	huma.Register(api, httpx.Op("volumes-containers", "GET", httpx.V1+"/volumes/{id}/containers", "Containers using volume", "Volumes", mw...), h.containers)
 	huma.Register(api, httpx.Op("volumes-delete", "DELETE", httpx.V1+"/volumes/{id}", "Delete volume", "Volumes", adminMw...), h.delete)
+	huma.Register(api, httpx.Op("volumes-owner", "PUT", httpx.V1+"/volumes/{id}/owner", "Assign volume to project", "Volumes", adminMw...), h.setOwner)
 }

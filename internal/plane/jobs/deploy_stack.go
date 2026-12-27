@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -13,6 +14,16 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 )
+
+var errStackRefused = errors.New("stack refused")
+
+// cancelRefusal stops the job for what a retry cannot change.
+func cancelRefusal(err error) error {
+	if errors.Is(err, errStackRefused) || errors.Is(err, ErrVolumeRefused) {
+		return river.JobCancel(err)
+	}
+	return err
+}
 
 // StackServices returns one service per manifest. The first is svc; the others
 // get IDs derived from it, so a retried job finds them again.
@@ -32,7 +43,12 @@ func StackServices(
 			ids[i] = uuid.NewSHA1(svc.ID, []byte(m.Metadata.Name))
 		}
 		if err := checkStackService(ctx, db, rt, svc.ProjectID, ids[i], m); err != nil {
-			return nil, river.JobCancel(err)
+			return nil, cancelRefusal(err)
+		}
+	}
+	for _, m := range manifests {
+		if err := ClaimVolumes(ctx, db, svc.ProjectID, m.Spec.Container.Volumes); err != nil {
+			return nil, cancelRefusal(err)
 		}
 	}
 	services := make([]models.Service, len(manifests))
@@ -60,7 +76,7 @@ func checkStackService(
 ) error {
 	resolved, err := manifest.Resolve(m)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errStackRefused, err)
 	}
 	var taken int64
 	if err := db.WithContext(ctx).Model(&models.Service{}).
@@ -68,7 +84,7 @@ func checkStackService(
 		return fmt.Errorf("check name: %w", err)
 	}
 	if taken > 0 {
-		return fmt.Errorf("a service named %q already exists", resolved.Name)
+		return fmt.Errorf("%w: a service named %q already exists", errStackRefused, resolved.Name)
 	}
 	return CheckVolumes(ctx, db, rt, projectID, resolved.Container.Volumes)
 }

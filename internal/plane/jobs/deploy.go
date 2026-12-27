@@ -93,9 +93,13 @@ func (w *DeployWorker) deploy(
 			return river.JobCancel(err)
 		}
 	}
-	if err := CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes); err != nil {
+	err = CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes)
+	if err == nil {
+		err = ClaimVolumes(ctx, w.h.db, svc.ProjectID, resolved.Container.Volumes)
+	}
+	if err != nil {
 		w.h.markFailed(svc, err)
-		return river.JobCancel(err)
+		return cancelRefusal(err)
 	}
 
 	// Decide placement before doing any actual work — a worker deploy

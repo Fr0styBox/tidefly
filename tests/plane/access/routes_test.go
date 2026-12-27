@@ -27,6 +27,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
+	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
 	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
 )
 
@@ -102,7 +103,11 @@ func server(t *testing.T, rt runtime.Runtime) (chi.Router, huma.API, *gorm.DB) {
 	r := chi.NewRouter()
 	api := humachi.New(r, huma.DefaultConfig("test", "1"))
 	api.UseMiddleware(middleware.InjectHumaContext())
-	bootstrap.Register(api, r, auth.NewJWTService(secret), auth.NewTokenStore(db), rt, db, nil,
+	log, err := logger.New(false, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bootstrap.Register(api, r, auth.NewJWTService(secret), auth.NewTokenStore(db), rt, db, log,
 		nil, nil, nil, nil, nil, nil, metrics.New(), nil, nil, eventbus.New(), nil, "")
 	return r, api, db
 }
@@ -215,6 +220,7 @@ func TestMembersAreNotAdministrators(t *testing.T) {
 		"POST /api/v1/projects",
 		"DELETE /api/v1/projects/{id}",
 		"DELETE /api/v1/volumes/{id}",
+		"PUT /api/v1/volumes/{id}/owner",
 		"GET /api/v1/admin/users",
 	} {
 		method, path, _ := strings.Cut(route, " ")
@@ -347,5 +353,40 @@ func TestMembersSeePortsWithoutTheirHolders(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, "5432") || strings.Contains(body, "secret-name") {
 		t.Errorf("ports = %d %s", rec.Code, body)
+	}
+}
+
+func TestAdministratorsAssignVolumes(t *testing.T) {
+	r, _, db := server(t, foreign())
+	token, err := auth.NewJWTService(secret).GenerateAccessToken(uuid.NewString(), "a@example.com", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := &models.Project{Name: uuid.NewString(), NetworkName: uuid.NewString()}
+	if err := db.Create(project).Error; err != nil {
+		t.Fatal(err)
+	}
+	volume := uuid.NewString()
+	path := "/api/v1/volumes/" + volume + "/owner"
+	owner := func() (got models.VolumeOwner) {
+		db.Limit(1).Find(&got, "name = ?", volume)
+		return got
+	}
+	for _, c := range []struct {
+		body, want string
+		status     int
+	}{
+		{body: `{"project_id":"` + uuid.NewString() + `"}`, status: http.StatusNotFound},
+		{body: `{"project_id":"` + project.ID + `"}`, want: project.ID, status: http.StatusNoContent},
+		{body: `{"project_id":""}`, status: http.StatusNoContent},
+	} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPut, path, strings.NewReader(c.body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != c.status || owner().ProjectID != c.want {
+			t.Errorf("%s: status = %d, owner = %q", c.body, rec.Code, owner().ProjectID)
+		}
 	}
 }
