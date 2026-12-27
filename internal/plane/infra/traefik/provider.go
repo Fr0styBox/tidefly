@@ -154,11 +154,15 @@ func (p *Provider) Generate(ctx context.Context) (*TraefikConfig, error) {
 		}
 	}
 
-	// Service routes from DB — parse expose config from ManifestJSON
+	// Service routes from DB — parse expose config from ManifestJSON.
+	// A public URL marks a service that was deployed once. It keeps its route
+	// while it is rebuilt or after that failed, unless it was stopped. On a
+	// worker the last known port may be another container's by then.
 	var services []models.Service
 	if err := p.db.WithContext(ctx).
-		Where("status = ? AND manifest_service = ? AND manifest_json != ''",
-			models.ServiceStatusRunning, true).
+		Where("manifest_service = ? AND manifest_json != ''", true).
+		Where("status = ? OR (status <> ? AND public_url <> '' AND worker_id = '')",
+			models.ServiceStatusRunning, models.ServiceStatusStopped).
 		Find(&services).Error; err != nil {
 		return nil, fmt.Errorf("traefik provider: list services: %w", err)
 	}

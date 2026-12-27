@@ -27,6 +27,7 @@ func (w *RedeployWorker) finish(svc *models.Service, raw *manifest.ServiceManife
 	updated, _ := json.Marshal(raw)
 	w.h.db.Model(svc).Updates(map[string]any{
 		"status":        models.ServiceStatusRunning,
+		"public_url":    raw.Spec.Expose.URL(),
 		"manifest_json": string(updated),
 	})
 

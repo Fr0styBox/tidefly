@@ -193,6 +193,8 @@ type Runtime interface {
 	ListAllContainers(ctx context.Context) ([]Container, error)
 	GetContainer(ctx context.Context, id string) (*ContainerDetails, error)
 	CreateContainer(ctx context.Context, spec ContainerSpec) error
+	// PullImage fetches the image unless it is there already.
+	PullImage(ctx context.Context, ref string) error
 	StartContainer(ctx context.Context, id string) error
 	StopContainer(ctx context.Context, id string, opts StopOptions) error
 	RestartContainer(ctx context.Context, id string, opts StopOptions) error

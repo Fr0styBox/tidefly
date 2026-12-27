@@ -155,14 +155,7 @@ func (w *DeployWorker) deploy(
 	}
 
 	// Traefik picks up the route automatically via HTTP Provider — no explicit registration needed.
-	var publicURL string
-	if resolved.Expose.Domain != "" {
-		scheme := "https"
-		if !resolved.Expose.TLS {
-			scheme = "http"
-		}
-		publicURL = fmt.Sprintf("%s://%s", scheme, resolved.Expose.Domain)
-	}
+	publicURL := raw.Spec.Expose.URL()
 
 	rawJSON, _ := json.Marshal(raw)
 	w.h.db.Model(&models.Service{}).Where("id = ?", svc.ID).Updates(map[string]any{
@@ -191,14 +184,7 @@ func (w *DeployWorker) deployToWorker(
 		return fmt.Errorf("worker deploy: %w", err)
 	}
 
-	var publicURL string
-	if resolved.Expose.Domain != "" {
-		scheme := "https"
-		if !resolved.Expose.TLS {
-			scheme = "http"
-		}
-		publicURL = fmt.Sprintf("%s://%s", scheme, resolved.Expose.Domain)
-	}
+	publicURL := raw.Spec.Expose.URL()
 
 	rawJSON, _ := json.Marshal(raw)
 	updates := map[string]any{

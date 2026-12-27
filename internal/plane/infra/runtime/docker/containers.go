@@ -131,16 +131,27 @@ func (d *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 }
 
 // CreateContainer creates and immediately starts a container from a ContainerSpec.
-func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpec) error {
-	// Auto-pull image if not present locally
-	_, err := d.client.ImageInspect(ctx, spec.Image)
+// PullImage fetches the image unless it is there already.
+func (d *Runtime) PullImage(ctx context.Context, ref string) error {
+	if _, err := d.client.ImageInspect(ctx, ref); err == nil {
+		return nil
+	}
+	reader, err := d.client.ImagePull(ctx, ref, image.PullOptions{})
 	if err != nil {
-		reader, pullErr := d.client.ImagePull(ctx, spec.Image, image.PullOptions{})
-		if pullErr != nil {
-			return fmt.Errorf("docker pull image %q: %w", spec.Image, pullErr)
-		}
-		_, _ = io.Copy(io.Discard, reader)
-		_ = reader.Close()
+		return fmt.Errorf("docker pull image %q: %w", ref, err)
+	}
+	_, _ = io.Copy(io.Discard, reader)
+	_ = reader.Close()
+	// Errors after the start of a pull only show in its output.
+	if _, err := d.client.ImageInspect(ctx, ref); err != nil {
+		return fmt.Errorf("docker pull image %q: %w", ref, err)
+	}
+	return nil
+}
+
+func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpec) error {
+	if err := d.PullImage(ctx, spec.Image); err != nil {
+		return err
 	}
 
 	if err := runtime.MakeRoom(ctx, d, spec); err != nil {

@@ -257,24 +257,35 @@ func (p *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 	}, nil
 }
 
+// PullImage fetches the image unless it is there already.
+func (p *Runtime) PullImage(ctx context.Context, ref string) error {
+	img := qualifyImage(ref, true)
+	exists := "/libpod/images/" + escPath(img) + "/json"
+	if code, _ := p.c.getJSON(ctx, exists, nil, nil); code == 200 {
+		return nil
+	}
+	q := url.Values{}
+	q.Set("reference", img)
+	code, body, err := p.c.post(ctx, "/libpod/images/pull", q, nil)
+	if err != nil {
+		return fmt.Errorf("podman pull image %q: %w", img, err)
+	}
+	if code != 200 {
+		return fmt.Errorf("podman pull image %q: %w", img, newAPIError(code, "POST", "/libpod/images/pull", body))
+	}
+	// Errors after the start of a pull only show in its output.
+	if code, _ := p.c.getJSON(ctx, exists, nil, nil); code != 200 {
+		return fmt.Errorf("podman pull image %q: %s", img, body)
+	}
+	return nil
+}
+
 func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpec) error {
 	// Podman requires fully-qualified image names (e.g. docker.io/nginx:alpine)
 	img := qualifyImage(spec.Image, true)
 
-	// Auto-pull image if not present locally
-	checkCode, _ := p.c.getJSON(ctx, "/libpod/images/"+escPath(img)+"/json", nil, nil)
-	if checkCode != 200 {
-		q := url.Values{}
-		q.Set("reference", img)
-		pullCode, pullBody, pullErr := p.c.post(ctx, "/libpod/images/pull", q, nil)
-		if pullErr != nil {
-			return fmt.Errorf("podman pull image %q: %w", img, pullErr)
-		}
-		if pullCode != 200 {
-			return fmt.Errorf(
-				"podman pull image %q: %w", img, newAPIError(pullCode, "POST", "/libpod/images/pull", pullBody),
-			)
-		}
+	if err := p.PullImage(ctx, img); err != nil {
+		return err
 	}
 
 	if err := runtime.MakeRoom(ctx, p, spec); err != nil {

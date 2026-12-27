@@ -194,10 +194,12 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 	if err := manifest.Free(ctx, h.db, h.rt, svc, svc.Name); err != nil {
 		return err
 	}
-	h.removeContainers(ctx, svc.ID)
-
 	isPodman := h.rt.Type() == runtime.RuntimePodman
 	spec := manifest.Container(svc, resolved, svc.Name, primaryNet, isPodman)
+	if err := h.rt.PullImage(ctx, spec.Image); err != nil {
+		return err
+	}
+	h.removeContainers(ctx, svc.ID)
 
 	time.Sleep(2 * time.Second)
 	return h.rt.CreateContainer(ctx, spec)
@@ -412,9 +414,13 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 			w.h.markFailed(&svc, err)
 			return cancelRefusal(err)
 		}
-		w.h.removeContainers(ctx, svc.ID)
 		isPodman := w.h.rt.Type() == runtime.RuntimePodman
 		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
+		if err := w.h.rt.PullImage(ctx, spec.Image); err != nil {
+			w.h.markFailed(&svc, err)
+			return err
+		}
+		w.h.removeContainers(ctx, svc.ID)
 		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
 			w.h.markFailed(&svc, err)
 			return cancelRefusal(fmt.Errorf("create container: %w", err))
@@ -458,6 +464,11 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 			raw.Spec.Expose = &manifest.ExposeSpec{}
 		}
 		if raw.Spec.Expose.Domain != p.Domain {
+			// An exposed service joins the proxy network, where some names are reserved.
+			if err := manifest.CheckName(ctx, w.h.db, w.h.rt, &svc, true); err != nil {
+				w.h.markFailed(&svc, err)
+				return cancelRefusal(err)
+			}
 			raw.Spec.Expose.Domain = p.Domain
 			changed = true
 		}
@@ -493,16 +504,23 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 		}
 		primaryNet, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
 		if err != nil {
+			w.h.markFailed(&svc, err)
 			return err
 		}
 		if err := manifest.Free(ctx, w.h.db, w.h.rt, &svc, svc.Name); err != nil {
 			w.h.markFailed(&svc, err)
 			return cancelRefusal(err)
 		}
-		w.h.removeContainers(ctx, svc.ID)
 		isPodman := w.h.rt.Type() == runtime.RuntimePodman
 		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
+		// Fetched first: a bad image leaves the running container alone.
+		if err := w.h.rt.PullImage(ctx, spec.Image); err != nil {
+			w.h.markFailed(&svc, err)
+			return err
+		}
+		w.h.removeContainers(ctx, svc.ID)
 		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
+			w.h.markFailed(&svc, err)
 			return cancelRefusal(fmt.Errorf("create container: %w", err))
 		}
 	}
@@ -512,6 +530,7 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 		"status":        models.ServiceStatusRunning,
 		colLastError:    "",
 		"manifest_json": string(updatedJSON),
+		"public_url":    raw.Spec.Expose.URL(),
 	})
 
 	if w.h.bus != nil {
