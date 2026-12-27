@@ -115,3 +115,9 @@ or outside a project also `backend`, `crowdsec`, `postgres`, `traefik` and `ui`.
 
 Installations made before this change connect to the database as `postgres`. Changing that host to
 `tidefly_postgres` in `.env` is safer.
+
+## Domains
+
+A domain belongs to one service, first come, first served, until that service is deleted or moves
+to another domain. It has to be a plain host name. `dashboard.` and `traefik.` under
+`TRAEFIK_BASE_DOMAIN` are reserved for Tidefly.

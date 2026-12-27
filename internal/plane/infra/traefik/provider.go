@@ -163,17 +163,20 @@ func (p *Provider) Generate(ctx context.Context) (*TraefikConfig, error) {
 		Where("manifest_service = ? AND manifest_json != ''", true).
 		Where("status = ? OR (status <> ? AND public_url <> '' AND worker_id = '')",
 			models.ServiceStatusRunning, models.ServiceStatusStopped).
+		Order("created_at").
 		Find(&services).Error; err != nil {
 		return nil, fmt.Errorf("traefik provider: list services: %w", err)
 	}
 
-	for _, svc := range services {
+	routes, err := p.byDomain(ctx, services)
+	if err != nil {
+		return nil, err
+	}
+	for domain, svc := range routes {
 		expose := extractExpose(svc.ManifestJSON)
-		if expose == nil {
-			continue
-		}
-
-		routerID := sanitize(svc.Name)
+		// Its own prefix and the ID keep a service from naming the route of
+		// Tidefly or of another service.
+		routerID := "app-" + sanitize(svc.Name) + "-" + svc.ID.String()
 		serviceID := routerID + "-svc"
 
 		var upstream string
@@ -197,7 +200,7 @@ func (p *Provider) Generate(ctx context.Context) (*TraefikConfig, error) {
 		}
 
 		cfg.HTTP.Routers[routerID] = Router{
-			Rule:        fmt.Sprintf("Host(`%s`)", expose.Domain),
+			Rule:        fmt.Sprintf("Host(`%s`)", domain),
 			Service:     serviceID,
 			EntryPoints: p.entryPoints(),
 			Middlewares: p.baseMiddlewares(),

@@ -2,9 +2,12 @@ package traefik_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/traefik"
 	"github.com/codifystudios/tidefly/internal/plane/models"
@@ -27,10 +30,11 @@ func TestDeployedServicesKeepTheirRoute(t *testing.T) {
 		"stopped":             {status: models.ServiceStatusStopped, url: url},
 		"failed on a worker":  {status: models.ServiceStatusFailed, url: url, worker: uuid.NewString()},
 	} {
+		domain := uuid.NewString() + ".example.org"
 		svc := &models.Service{
 			ID: uuid.New(), Name: "r" + uuid.NewString(), ManifestService: true,
 			Status: c.status, PublicURL: c.url, WorkerID: c.worker,
-			ManifestJSON: `{"spec":{"expose":{"domain":"web.example.com","port":80}}}`,
+			ManifestJSON: `{"spec":{"expose":{"domain":"` + domain + `","port":80}}}`,
 		}
 		if err := db.Create(svc).Error; err != nil {
 			t.Fatal(err)
@@ -40,8 +44,70 @@ func TestDeployedServicesKeepTheirRoute(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, routed := cfg.HTTP.Routers[svc.Name]; routed != c.routed {
+		if routed := upstreams(cfg)[domain] == "http://"+svc.Name+":80"; routed != c.routed {
 			t.Errorf("%s: routed = %v", name, routed)
 		}
+	}
+}
+
+// upstreams maps the rule of each service route to where it leads.
+func upstreams(cfg *traefik.TraefikConfig) map[string]string {
+	got := map[string]string{}
+	for _, r := range cfg.HTTP.Routers {
+		domain, ok := strings.CutPrefix(r.Rule, "Host(`")
+		if servers := cfg.HTTP.Services[r.Service].LoadBalancer.Servers; ok && len(servers) > 0 {
+			got[strings.TrimSuffix(domain, "`)")] = servers[0].URL
+		}
+	}
+	return got
+}
+
+func exposed(t *testing.T, db *gorm.DB, name, domain string) *models.Service {
+	t.Helper()
+	svc := &models.Service{
+		ID: uuid.New(), Name: name, ManifestService: true, Status: models.ServiceStatusRunning,
+		ManifestJSON: fmt.Sprintf(`{"spec":{"expose":{"domain":%q,"port":80}}}`, domain),
+	}
+	if err := db.Create(svc).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Unscoped().Delete(svc) })
+	return svc
+}
+
+func TestServicesCannotTakeOverRoutes(t *testing.T) {
+	db := open(t)
+	base := uuid.NewString() + ".example.org"
+	dashboard := "dashboard." + base
+	exposed(t, db, "tidefly-backend", "one."+base)
+	exposed(t, db, "tidefly-api", "two."+base)
+	exposed(t, db, "traefik-dashboard", "three."+base)
+	exposed(t, db, "inj"+uuid.NewString(), "a."+base+"`) || PathPrefix(`/")
+	exposed(t, db, "own"+uuid.NewString(), strings.ToUpper(dashboard))
+	first := exposed(t, db, "first"+uuid.NewString(), "dup."+base)
+	exposed(t, db, "second"+uuid.NewString(), "DUP."+base)
+
+	cfg, err := traefik.NewProvider(db, config.TraefikConfig{Enabled: true, BaseDomain: base}, false).
+		Generate(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range cfg.HTTP.Routers {
+		if strings.Contains(r.Rule, "||") && !strings.Contains(r.Rule, dashboard) {
+			t.Errorf("rule changed by a domain: %s", r.Rule)
+		}
+	}
+	if got := cfg.HTTP.Services["tidefly-backend-svc"].LoadBalancer.Servers[0].URL; got != "http://tidefly_backend:8181" {
+		t.Errorf("backend = %s", got)
+	}
+	if cfg.HTTP.Routers["tidefly-api"].Service != "tidefly-backend-svc" {
+		t.Errorf("api router = %+v", cfg.HTTP.Routers["tidefly-api"])
+	}
+	got := upstreams(cfg)
+	if got[dashboard] != "http://tidefly_ui:3000" {
+		t.Errorf("dashboard leads to %s", got[dashboard])
+	}
+	if got["dup."+base] != "http://"+first.Name+":80" {
+		t.Errorf("a second service took the domain: %s", got["dup."+base])
 	}
 }

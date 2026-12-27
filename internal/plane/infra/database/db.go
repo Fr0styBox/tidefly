@@ -74,6 +74,7 @@ func AutoMigrate(database *gorm.DB) error {
 		&models.BackupRecord{},
 		// Volumes
 		&models.VolumeOwner{},
+		&models.DomainOwner{},
 	); err != nil {
 		return err
 	}

@@ -469,6 +469,10 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 				w.h.markFailed(&svc, err)
 				return cancelRefusal(err)
 			}
+			if err := manifest.ClaimDomain(ctx, w.h.db, svc.ID, p.Domain); err != nil {
+				w.h.markFailed(&svc, err)
+				return cancelRefusal(err)
+			}
 			raw.Spec.Expose.Domain = p.Domain
 			changed = true
 		}
@@ -532,6 +536,9 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 		"manifest_json": string(updatedJSON),
 		"public_url":    raw.Spec.Expose.URL(),
 	})
+	if err := manifest.ReleaseDomains(ctx, w.h.db, svc.ID, raw.Spec.Expose.Host()); err != nil {
+		w.h.log.Warnw("jobs", "release domains", "service", svc.Name, "error", err)
+	}
 
 	if w.h.bus != nil {
 		w.h.bus.Publish(eventbus.Event{

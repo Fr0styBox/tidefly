@@ -98,6 +98,10 @@ func (w *DeployWorker) deploy(
 		w.h.markFailed(svc, err)
 		return cancelRefusal(err)
 	}
+	if err := manifest.ClaimDomain(ctx, w.h.db, svc.ID, raw.Spec.Expose.Host()); err != nil {
+		w.h.markFailed(svc, err)
+		return cancelRefusal(err)
+	}
 	err = CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes)
 	if err == nil {
 		err = ClaimVolumes(ctx, w.h.db, svc.ProjectID, resolved.Container.Volumes)

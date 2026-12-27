@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/codifystudios/tidefly/internal/plane/hosts"
+	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/reconciler"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -194,6 +196,11 @@ func ProvideJobServer(
 	}
 	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, &rivermigrate.MigrateOpts{}); err != nil {
 		return nil, fmt.Errorf("river migrate: %w", err)
+	}
+
+	// Before any job can claim a domain for a service.
+	if err := manifest.ReserveDomains(ctx, db, hosts.Own(cfg.Traefik.BaseDomain)); err != nil {
+		return nil, fmt.Errorf("reserve domains: %w", err)
 	}
 
 	srv, err := jobs.NewServer(pool, cfg.Jobs, rt, db, log, notifSvc, notifier, metricsReg, ingressAdapter, agentClient, sched, rec, bus, gitSvc)

@@ -20,7 +20,7 @@ var errStackRefused = errors.New("stack refused")
 // cancelRefusal stops the job for what a retry cannot change.
 func cancelRefusal(err error) error {
 	if errors.Is(err, errStackRefused) || errors.Is(err, ErrVolumeRefused) ||
-		errors.Is(err, manifest.ErrNameRefused) || errors.Is(err, runtime.ErrNameTaken) {
+		errors.Is(err, manifest.ErrNameRefused) || errors.Is(err, manifest.ErrDomainRefused) || errors.Is(err, runtime.ErrNameTaken) {
 		return river.JobCancel(err)
 	}
 	return err
@@ -44,6 +44,18 @@ func StackServices(
 			ids[i] = uuid.NewSHA1(svc.ID, []byte(m.Metadata.Name))
 		}
 		if err := checkStackService(ctx, db, rt, svc.ProjectID, ids[i], m); err != nil {
+			return nil, cancelRefusal(err)
+		}
+	}
+	// Domains first: a refusal here must not leave volumes claimed.
+	domains := map[string]bool{}
+	for i, m := range manifests {
+		domain := m.Spec.Expose.Host()
+		if domains[domain] {
+			return nil, cancelRefusal(fmt.Errorf("%w: %q is asked for twice", manifest.ErrDomainRefused, domain))
+		}
+		domains[domain] = domain != ""
+		if err := manifest.ClaimDomain(ctx, db, ids[i], domain); err != nil {
 			return nil, cancelRefusal(err)
 		}
 	}
