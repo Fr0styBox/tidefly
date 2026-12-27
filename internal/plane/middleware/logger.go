@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -110,7 +111,7 @@ func RequestLogger(log *applogger.Logger, opts ...RequestLoggerOptions) func(htt
 			attrs := []any{
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
-				slog.String("query", r.URL.RawQuery),
+				slog.String("query", RedactQuery(r.URL.Query())),
 				slog.Int("status", status),
 				slog.Int64("latency_ms", duration.Milliseconds()),
 				slog.String("ip", r.RemoteAddr),
@@ -157,6 +158,17 @@ func RequestLogger(log *applogger.Logger, opts ...RequestLoggerOptions) func(htt
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
+
+// RedactQuery encodes a query for the log without credentials. Streams carry the
+// access token there because browsers cannot set headers on them.
+func RedactQuery(query url.Values) string {
+	for key := range query {
+		if name := strings.ToLower(key); name == "token" || sensitiveFields[name] {
+			query.Set(key, "REDACTED")
+		}
+	}
+	return query.Encode()
+}
 
 func redactBody(body []byte, contentType string) string {
 	if !strings.Contains(contentType, "application/json") {
