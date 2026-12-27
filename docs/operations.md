@@ -97,3 +97,11 @@ An administrator assigns a volume to another project, or a left-over one to its 
 touching the data: `PUT /api/v1/volumes/{name}/owner` with `{"project_id": "..."}`; an empty ID
 forgets the owner. This is refused while a service outside the new owner lists the volume. Deleting the volume releases the name too. A service deployed outside a project may
 mount any volume.
+
+## Healthchecks and restarts
+
+A service gets the healthcheck its image brings. Set `spec.health` with `http`, `tcp: true` or `test`
+to add one; `http` needs `wget` in the image and `tcp` needs `nc`.
+
+A service with `restart: never`, such as a migration, is not started again. Once its container has
+exited, the service shows as stopped, whether it succeeded or not; redeploy it to run it again.

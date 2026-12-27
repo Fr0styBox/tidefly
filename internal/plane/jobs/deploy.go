@@ -69,8 +69,8 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 	// One failing service does not hold back the others of its stack.
 	var failed []error
 	for i, raw := range result.Manifests {
-		// A retry leaves the services that already run alone.
-		if services[i].Status != models.ServiceStatusRunning {
+		// A retry leaves alone what already runs or has run to its end.
+		if s := services[i].Status; s != models.ServiceStatusRunning && s != models.ServiceStatusStopped {
 			failed = append(failed, w.deploy(ctx, &services[i], raw, result))
 		}
 	}

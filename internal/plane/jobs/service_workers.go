@@ -724,6 +724,19 @@ func (w *HealWorker) Work(ctx context.Context, job *river.Job[HealArgs]) error {
 
 	time.Sleep(2 * time.Second)
 
+	// Containers of a worker are not listed here; its reconciler marks them stopped.
+	up := 1
+	if svc.WorkerID == "" {
+		list, err := w.h.rt.ListContainers(ctx, true)
+		if err != nil {
+			return fmt.Errorf("list containers: %w", err)
+		}
+		up = manifest.Up(list, svc.Name)
+	}
+	if down, err := manifest.LeftDown(ctx, w.h.db, &svc, up); down || err != nil {
+		return err
+	}
+
 	if svc.WorkerID != "" && w.h.agentClient != nil && w.h.agentClient.IsConnected(svc.WorkerID) {
 		var raw manifest.ServiceManifest
 		if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
@@ -854,6 +867,12 @@ func (w *HealthCheckWorker) Work(ctx context.Context, _ *river.Job[HealthCheckAr
 		if exists && !runtime.NeedsRestart(status) {
 			if svc.Status != models.ServiceStatusRunning {
 				w.h.db.Model(svc).Update("status", models.ServiceStatusRunning)
+			}
+			continue
+		}
+		if down, err := manifest.LeftDown(ctx, w.h.db, svc, manifest.Up(containers, svc.Name)); down || err != nil {
+			if err != nil {
+				w.h.log.Warnw("jobs", "healthcheck: restart policy", "service", svc.Name, "error", err)
 			}
 			continue
 		}

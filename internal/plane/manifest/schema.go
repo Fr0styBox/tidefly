@@ -113,8 +113,7 @@ type ExposeSpec struct {
 }
 
 // HealthSpec defines how a service's health is checked.
-// Either Test (raw Docker healthcheck command) or HTTP/TCP must be set.
-// If neither is set, a TCP check on the exposed port is used as default.
+// Without Test, HTTP or TCP the healthcheck of the image applies, if it has one.
 type HealthSpec struct {
 	// Test is a raw Docker-style healthcheck command, e.g. ["CMD", "wget", "-qO-", "http://localhost/"].
 	// When set, HTTP and TCP are ignored.

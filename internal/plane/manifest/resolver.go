@@ -212,9 +212,9 @@ func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 			health.Retries = m.Spec.Health.Retries
 		}
 	}
-	// Only fall back to TCP if no explicit test or HTTP is set
-	if len(health.Test) == 0 && health.HTTP == "" && !health.FromImage {
-		health.TCP = true
+	// A guessed check would call images without nc or the port unhealthy.
+	if len(health.Test) == 0 && health.HTTP == "" && !health.TCP {
+		health.FromImage = true
 	}
 	r.Health = health
 

@@ -186,6 +186,9 @@ func (r *Reconciler) reconcileOne(ctx context.Context, svc *models.Service, bySe
 	if delta.Action == ActionNoop {
 		return
 	}
+	if r.leftDown(ctx, svc, delta, manifest.Up(actual, svc.Name)) {
+		return
+	}
 
 	r.log.Info("reconciler", fmt.Sprintf("service=%q action=%s reason=%s", svc.Name, delta.Action, delta.Reason))
 
@@ -221,6 +224,9 @@ func (r *Reconciler) reconcileOneRemote(ctx context.Context, workerID string, sv
 	actual := byService[svc.Name]
 	delta := r.diffRemote(svc, resolved, actual)
 	if delta.Action == ActionNoop {
+		return
+	}
+	if r.leftDown(ctx, svc, delta, countRunningRemote(actual)) {
 		return
 	}
 

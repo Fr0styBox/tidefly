@@ -84,9 +84,10 @@ func toHealthcheck(h ResolvedHealth, port int) *runtime.Healthcheck {
 		}
 		url += h.HTTP
 		test = []string{"CMD-SHELL", "wget -qO- " + url + " || exit 1"}
-	default:
-		// Default: TCP check on exposed port
+	case h.TCP:
 		test = []string{"CMD-SHELL", "nc -z localhost " + itoa(port) + " || exit 1"}
+	default:
+		return nil
 	}
 
 	return &runtime.Healthcheck{
