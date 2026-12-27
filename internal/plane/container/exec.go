@@ -82,15 +82,6 @@ func (h *Handler) setupExecHandlers() {
 
 func (h *Handler) Exec(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	details, err := h.runtime.GetContainer(r.Context(), id)
-	if err != nil {
-		http.Error(w, `{"error":"container not found"}`, http.StatusNotFound)
-		return
-	}
-	if err := h.access.CheckContainerAccess(r.Context(), details.Labels); err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
-		return
-	}
 	q := r.URL.Query()
 	q.Set("id", id)
 	r.URL.RawQuery = q.Encode()

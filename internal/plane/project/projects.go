@@ -114,7 +114,10 @@ func (h *Handler) create(ctx context.Context, input *createInput) (*createOutput
 	return &createOutput{Body: p}, nil
 }
 
-func (h *Handler) get(_ context.Context, input *getInput) (*getOutput, error) {
+func (h *Handler) get(ctx context.Context, input *getInput) (*getOutput, error) {
+	if err := h.require(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	p, err := h.svc.GetByID(input.ID)
 	if err != nil {
 		return nil, huma.Error404NotFound("project not found")
@@ -166,6 +169,9 @@ func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, er
 }
 
 func (h *Handler) listContainers(ctx context.Context, input *listContainersInput) (*listContainersOutput, error) {
+	if err := h.require(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	p, err := h.svc.GetByID(input.ID)
 	if err != nil {
 		return nil, huma.Error404NotFound("project not found")

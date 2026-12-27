@@ -273,8 +273,10 @@ func (h *Handler) overview(ctx context.Context, _ *struct{}) (*overviewOutput, e
 	wg.Add(1)
 	go func() { defer wg.Done(); h.fetchProjects(ctx, isAdmin, claims.UserID, &mu, &projects, setErr) }()
 
-	wg.Add(1)
-	go func() { defer wg.Done(); h.fetchNotifications(ctx, &mu, &notifications, setErr) }()
+	if isAdmin {
+		wg.Add(1)
+		go func() { defer wg.Done(); h.fetchNotifications(ctx, &mu, &notifications, setErr) }()
+	}
 
 	wg.Add(1)
 	go func() { defer wg.Done(); h.fetchContainers(ctx, isAdmin, allowed, &mu, &containers, setErr) }()

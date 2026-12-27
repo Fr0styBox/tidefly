@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/codifystudios/tidefly/internal/plane/httpx"
+	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 )
@@ -32,10 +33,10 @@ func (h *Handler) RegisterRoutes(
 	}, h.backupPostgres)
 
 	// ── Postgres backup → direct download (no S3) ─────────────────────────────
-	r.With(sseAuth).Post(httpx.V1+"/backups/postgres/download", h.DownloadPostgresBackup)
+	r.With(sseAuth, middleware.RequireAdminHTTP).Post(httpx.V1+"/backups/postgres/download", h.DownloadPostgresBackup)
 
 	// ── List & Download ───────────────────────────────────────────────────────
-	huma.Register(api, httpx.Op("backup-list", "GET", httpx.V1+"/backups", "List backups", "Backup", mw...), h.listBackups)
+	huma.Register(api, httpx.Op("backup-list", "GET", httpx.V1+"/backups", "List backups", "Backup", adminMw...), h.listBackups)
 	huma.Register(api, httpx.Op("backup-download-url", "GET", httpx.V1+"/backups/{id}/download", "Get presigned download URL", "Backup", adminMw...), h.downloadURL)
 
 	// ── Restore ───────────────────────────────────────────────────────────────

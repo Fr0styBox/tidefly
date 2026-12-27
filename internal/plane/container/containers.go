@@ -61,7 +61,7 @@ func (h *Handler) list(ctx context.Context, input *listInput) (*listOutput, erro
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
 	}
-	filtered, err := h.access.FilterContainers(ctx, list)
+	filtered, err := h.visible(ctx, list)
 	if err != nil {
 		return nil, huma401("unauthorized")
 	}
@@ -69,14 +69,17 @@ func (h *Handler) list(ctx context.Context, input *listInput) (*listOutput, erro
 }
 
 func (h *Handler) get(ctx context.Context, input *getInput) (*getOutput, error) {
-	details, err := h.runtime.GetContainer(ctx, input.ID)
+	details, err := h.authorize(ctx, input.ID)
 	if err != nil {
-		return nil, huma404("container not found")
+		return nil, err
 	}
 	return &getOutput{Body: details}, nil
 }
 
 func (h *Handler) start(ctx context.Context, input *startInput) (*startOutput, error) {
+	if _, err := h.authorize(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	if ct, err := h.runtime.GetContainer(ctx, input.ID); err == nil {
 		if svcName := ct.Labels["tidefly.service"]; svcName != "" {
 			h.db.Model(&models.Service{}).Where("name = ?", svcName).
@@ -97,6 +100,9 @@ func (h *Handler) start(ctx context.Context, input *startInput) (*startOutput, e
 }
 
 func (h *Handler) stop(ctx context.Context, input *stopInput) (*stopOutput, error) {
+	if _, err := h.authorize(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	if ct, err := h.runtime.GetContainer(ctx, input.ID); err == nil {
 		if svcName := ct.Labels["tidefly.service"]; svcName != "" {
 			h.db.Model(&models.Service{}).Where("name = ?", svcName).
@@ -117,6 +123,9 @@ func (h *Handler) stop(ctx context.Context, input *stopInput) (*stopOutput, erro
 }
 
 func (h *Handler) restart(ctx context.Context, input *restartInput) (*restartOutput, error) {
+	if _, err := h.authorize(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	var svcName string
 	if ct, err := h.runtime.GetContainer(ctx, input.ID); err == nil {
 		svcName = ct.Labels["tidefly.service"]

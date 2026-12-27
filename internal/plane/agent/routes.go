@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/codifystudios/tidefly/internal/plane/httpx"
+	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 )
@@ -29,8 +30,8 @@ func (h *Handler) RegisterRoutes(
 	huma.Register(api, httpx.Op("agent-delete-worker", http.MethodDelete, httpx.V1+"/agent/workers/{id}/permanent", "Permanently delete a revoked worker node", "Agent", adminMw...), h.deleteWorker)
 
 	// ── Worker containers ─────────────────────────────────────────────────────
-	huma.Register(api, httpx.Op("agent-list-worker-containers", http.MethodGet, httpx.V1+"/agent/workers/{id}/containers", "List containers on a worker node", "Agent", mw...), h.listWorkerContainers)
+	huma.Register(api, httpx.Op("agent-list-worker-containers", http.MethodGet, httpx.V1+"/agent/workers/{id}/containers", "List containers on a worker node", "Agent", adminMw...), h.listWorkerContainers)
 
 	// ── SSE — Worker container logs via gRPC tunnel ───────────────────────────
-	r.With(sseAuth).Get(httpx.V1+"/agent/workers/{id}/containers/{containerID}/logs", h.WorkerContainerLogs)
+	r.With(sseAuth, middleware.RequireAdminHTTP).Get(httpx.V1+"/agent/workers/{id}/containers/{containerID}/logs", h.WorkerContainerLogs)
 }

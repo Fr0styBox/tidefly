@@ -14,6 +14,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/notification"
 	applogger "github.com/codifystudios/tidefly/internal/plane/platform/logger"
 	agentpb "github.com/codifystudios/tidefly/internal/proto"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -352,7 +353,7 @@ func (r *Reconciler) heal(ctx context.Context, svc *models.Service, resolved *ma
 		}
 	}
 
-	r.removeContainers(ctx, svc.Name)
+	r.removeContainers(ctx, svc.ID)
 
 	isPodman := r.rt.Type() == runtime.RuntimePodman
 	spec := manifest.ToContainerSpec(resolved, proxyNetwork, isPodman)
@@ -434,7 +435,7 @@ func (r *Reconciler) update(ctx context.Context, svc *models.Service, resolved *
 func (r *Reconciler) redeploy(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) {
 	r.log.Info("reconciler", fmt.Sprintf("redeploy: %q (config drift)", svc.Name))
 	r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
-	r.removeContainers(ctx, svc.Name)
+	r.removeContainers(ctx, svc.ID)
 
 	isPodman := r.rt.Type() == runtime.RuntimePodman
 	spec := manifest.ToContainerSpec(resolved, proxyNetwork, isPodman)
@@ -449,13 +450,13 @@ func (r *Reconciler) redeploy(ctx context.Context, svc *models.Service, resolved
 	r.db.Model(svc).Updates(map[string]any{"status": models.ServiceStatusRunning, colLastError: ""})
 }
 
-func (r *Reconciler) removeContainers(ctx context.Context, serviceName string) {
+func (r *Reconciler) removeContainers(ctx context.Context, serviceID uuid.UUID) {
 	containers, err := r.rt.ListContainers(ctx, true)
 	if err != nil {
 		return
 	}
 	for _, ct := range containers {
-		if ct.Labels["tidefly.service"] == serviceName || ct.Name == serviceName {
+		if ct.Labels["tidefly.service-id"] == serviceID.String() {
 			_ = r.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
 			_ = r.rt.DeleteContainer(ctx, ct.ID, true)
 		}

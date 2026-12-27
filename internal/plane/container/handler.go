@@ -1,6 +1,7 @@
 package container
 
 import (
+	"github.com/codifystudios/tidefly/internal/plane/access"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
@@ -11,7 +12,7 @@ import (
 type Handler struct {
 	runtime runtime.Runtime
 	store   *Store
-	access  *accessService
+	access  *access.Store
 	db      *gorm.DB
 	log     *logger.Logger
 	bus     *eventbus.Bus
@@ -29,7 +30,7 @@ func NewHandler(
 	h := &Handler{
 		runtime: rt,
 		store:   NewStore(db),
-		access:  newAccessService(db),
+		access:  access.NewStore(db),
 		db:      db,
 		log:     log,
 		bus:     bus,

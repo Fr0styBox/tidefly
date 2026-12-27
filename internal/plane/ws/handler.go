@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/plane/auth"
+	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
 	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
@@ -30,10 +31,26 @@ type clientMsg struct {
 	Topics []string `json:"topics,omitempty"`
 }
 
+const adminKey = "admin"
+
+func isAdmin(s *melody.Session) bool {
+	admin, _ := s.Get(adminKey)
+	return admin == true
+}
+
+// initialTopics keeps events about other projects away from members. Events are
+// not filtered by project yet.
+func initialTopics(s *melody.Session) []string {
+	if isAdmin(s) {
+		return []string{"*"}
+	}
+	return []string{eventbus.TopicMetrics}
+}
+
 func (h *Handler) setupHandlers() {
 	m := h.bus.Melody()
 	m.HandleConnect(func(s *melody.Session) {
-		h.bus.SetTopics(s, []string{"*"})
+		h.bus.SetTopics(s, initialTopics(s))
 		go func() {
 			time.Sleep(100 * time.Millisecond)
 			snap := h.metrics.GetSystem()
@@ -60,7 +77,7 @@ func (h *Handler) setupHandlers() {
 		}
 		switch cm.Type {
 		case "subscribe":
-			if len(cm.Topics) > 0 {
+			if len(cm.Topics) > 0 && isAdmin(s) {
 				h.bus.SetTopics(s, cm.Topics)
 			}
 		case "ping":
@@ -79,11 +96,13 @@ func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"missing token"}`, http.StatusUnauthorized)
 		return
 	}
-	if _, err := h.jwtSvc.ValidateAccessToken(token); err != nil {
+	claims, err := h.jwtSvc.ValidateAccessToken(token)
+	if err != nil {
 		http.Error(w, `{"message":"invalid token"}`, http.StatusUnauthorized)
 		return
 	}
-	if err := h.bus.Melody().HandleRequest(w, r); err != nil {
+	keys := map[string]any{adminKey: claims.Role == string(models.RoleAdmin)}
+	if err := h.bus.Melody().HandleRequestWithKeys(w, r, keys); err != nil {
 		h.log.Errorw("ws", "websocket upgrade failed", "error", err)
 	}
 }

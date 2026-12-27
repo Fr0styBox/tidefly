@@ -2,64 +2,48 @@ package container
 
 import (
 	"context"
-	"fmt"
+	"net/http"
 
-	"github.com/codifystudios/tidefly/internal/plane/access"
+	"github.com/go-chi/chi/v5"
+
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	"gorm.io/gorm"
 )
 
-// AllowedNetworks is a convenience wrapper for external callers.
-func AllowedNetworks(db *gorm.DB, userID string) (map[string]struct{}, error) {
-	return access.NewStore(db).AllowedNetworks(userID)
-}
-
-type accessService struct {
-	store *access.Store
-}
-
-func newAccessService(db *gorm.DB) *accessService {
-	return &accessService{store: access.NewStore(db)}
-}
-
-func (s *accessService) CheckContainerAccess(ctx context.Context, labels map[string]string) error {
-	u := access.CurrentUser(ctx)
-	if u == nil {
-		return fmt.Errorf("unauthorized")
-	}
-	if u.Role == "admin" {
-		return nil
-	}
-	if err := access.CheckProjectMembership(s.store.DB(), u.UserID, labels); err != nil {
-		return fmt.Errorf("access denied: %w", err)
-	}
-	return nil
-}
-
-func (s *accessService) FilterContainers(ctx context.Context, list []runtime.Container) ([]runtime.Container, error) {
-	u := access.CurrentUser(ctx)
-	if u == nil {
-		return nil, fmt.Errorf("unauthorized")
-	}
-	visible := make([]runtime.Container, 0, len(list))
-	for _, c := range list {
-		if access.IsInternal(c.Labels) {
-			continue
-		}
-		visible = append(visible, c)
-	}
-	if u.Role == "admin" {
-		return visible, nil
-	}
-	allowed, err := s.store.AllowedNetworks(u.UserID)
+// authorize returns the container if the signed-in user may reach it. Others
+// are told it does not exist.
+func (h *Handler) authorize(ctx context.Context, id string) (*runtime.ContainerDetails, error) {
+	scope, err := h.access.Scope(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("check access: %w", err)
+		return nil, err
 	}
-	filtered := make([]runtime.Container, 0, len(visible))
-	for _, c := range visible {
-		if access.NetworkAllowed(c.Networks, allowed) {
-			filtered = append(filtered, c)
+	details, err := h.runtime.GetContainer(ctx, id)
+	if err != nil || !scope.Container(details.Labels, details.Networks) {
+		return nil, huma404("container not found")
+	}
+	return details, nil
+}
+
+// authorized guards the streaming routes of one container.
+func (h *Handler) authorized(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, err := h.authorize(r.Context(), chi.URLParam(r, "id")); err != nil {
+			http.Error(w, `{"error":"container not found"}`, http.StatusNotFound)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *Handler) visible(ctx context.Context, list []runtime.Container) ([]runtime.Container, error) {
+	scope, err := h.access.Scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]runtime.Container, 0, len(list))
+	for _, c := range list {
+		if c.Labels["tidefly.internal"] != "true" && scope.Container(c.Labels, c.Networks) {
+			result = append(result, c)
 		}
 	}
-	return filtered, nil
+	return result, nil
 }

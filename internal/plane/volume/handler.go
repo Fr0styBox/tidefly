@@ -109,6 +109,10 @@ func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, er
 }
 
 func (h *Handler) containers(ctx context.Context, input *containersInput) (*containersOutput, error) {
+	scope, err := h.access.Scope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	cs, err := h.runtime.ListContainers(ctx, true)
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
@@ -117,6 +121,9 @@ func (h *Handler) containers(ctx context.Context, input *containersInput) (*cont
 	for _, ct := range cs {
 		details, err := h.runtime.GetContainer(ctx, ct.ID)
 		if err != nil {
+			continue
+		}
+		if !scope.Container(ct.Labels, ct.Networks) {
 			continue
 		}
 		for _, m := range details.Mounts {

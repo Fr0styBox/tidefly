@@ -32,6 +32,9 @@ func (h *Handler) register(ctx context.Context, input *registerInput) (*tokenOut
 		if errors.Is(err, ErrEmailTaken) {
 			return nil, huma.Error409Conflict("email already registered")
 		}
+		if errors.Is(err, ErrRegistrationClosed) {
+			return nil, huma.Error403Forbidden("registration is closed, ask an administrator for an account")
+		}
 		h.log.Error("auth", "register failed", err)
 		return nil, huma.Error500InternalServerError("registration failed")
 	}

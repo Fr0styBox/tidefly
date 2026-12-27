@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
@@ -101,7 +102,8 @@ func Register(
 	ws.NewHandler(bus, jwtSvc, log, metricsReg).RegisterRoutes(r)
 
 	// ── Events SSE ────────────────────────────────────────────────────────────
-	events.NewHandler(rt).RegisterSSERoutes(r, sseAuth)
+	adminSSE := func(next http.Handler) http.Handler { return sseAuth(middleware2.RequireAdminHTTP(next)) }
+	events.NewHandler(rt).RegisterSSERoutes(r, adminSSE)
 
 	// ── Auth ──────────────────────────────────────────────────────────────────
 	r.Group(func(r chi.Router) {
@@ -112,10 +114,10 @@ func Register(
 	// ── REST ──────────────────────────────────────────────────────────────────
 	admin.NewHandler(db, log, notifier).RegisterRoutes(api, adminMw)
 	git.NewHandler(gitSvc, db, log, bus).RegisterRoutes(api, mw)
-	image.NewHandler(rt, bus).RegisterRoutes(api, mw, adminMw)
+	image.NewHandler(rt, db, bus).RegisterRoutes(api, mw, adminMw)
 	network.NewHandler(rt, log, db, bus).RegisterRoutes(api, mw, adminMw)
-	notification.NewHandler(notifSvc).RegisterRoutes(api, mw)
-	project.NewHandler(db, rt, log).RegisterRoutes(api, mw)
+	notification.NewHandler(notifSvc).RegisterRoutes(api, adminMw)
+	project.NewHandler(db, rt, log).RegisterRoutes(api, mw, adminMw)
 	template.NewHandler(templateLoader).RegisterRoutes(api, mw)
 	volume.NewHandler(rt, deployer, db, log, bus).RegisterRoutes(api, mw, adminMw)
 	manifest.NewHandler(db, deployer, riverClient, log, gitSvc, templateLoader, rt, ingressAdapter).RegisterRoutes(api, mw)

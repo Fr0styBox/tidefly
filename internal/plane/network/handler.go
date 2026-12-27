@@ -77,6 +77,13 @@ func (h *Handler) get(ctx context.Context, input *getInput) (*getOutput, error) 
 	if err != nil {
 		return nil, huma.Error404NotFound("network not found")
 	}
+	scope, err := h.access.Scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.Network(n.Name) {
+		return nil, huma.Error404NotFound("network not found")
+	}
 	return &getOutput{Body: n}, nil
 }
 
@@ -97,6 +104,13 @@ func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, er
 func (h *Handler) containers(ctx context.Context, input *containersInput) (*containersOutput, error) {
 	network, err := h.runtime.GetNetwork(ctx, input.ID)
 	if err != nil {
+		return nil, huma.Error404NotFound("network not found")
+	}
+	scope, err := h.access.Scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.Network(network.Name) {
 		return nil, huma.Error404NotFound("network not found")
 	}
 	cs, err := h.runtime.ListContainers(ctx, true)

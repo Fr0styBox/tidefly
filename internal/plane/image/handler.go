@@ -8,15 +8,17 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/access"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
+	"gorm.io/gorm"
 )
 
 type Handler struct {
 	runtime runtime.Runtime
 	bus     *eventbus.Bus
+	access  *access.Store
 }
 
-func NewHandler(rt runtime.Runtime, bus *eventbus.Bus) *Handler {
-	return &Handler{runtime: rt, bus: bus}
+func NewHandler(rt runtime.Runtime, db *gorm.DB, bus *eventbus.Bus) *Handler {
+	return &Handler{runtime: rt, bus: bus, access: access.NewStore(db)}
 }
 
 type imageContainerRef struct {
@@ -64,6 +66,10 @@ func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, er
 }
 
 func (h *Handler) containers(ctx context.Context, input *containersInput) (*containersOutput, error) {
+	scope, err := h.access.Scope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	images, err := h.runtime.ListImages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list images: %w", err)
@@ -91,7 +97,7 @@ outer:
 	}
 	refs := make([]imageContainerRef, 0)
 	for _, ct := range cs {
-		if access.IsInternal(ct.Labels) {
+		if access.IsInternal(ct.Labels) || !scope.Container(ct.Labels, ct.Networks) {
 			continue
 		}
 		for _, tag := range matchedTags {

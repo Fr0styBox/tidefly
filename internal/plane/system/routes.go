@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/codifystudios/tidefly/internal/plane/httpx"
+	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 )
@@ -18,5 +19,5 @@ func (h *Handler) RegisterRoutes(api huma.API, mw huma.Middlewares, adminMw huma
 }
 
 func (h *Handler) RegisterSSERoutes(r chi.Router, sseAuth func(http.Handler) http.Handler) {
-	r.With(sseAuth).Get(httpx.V1+"/system/traefik-logs", h.TraefikLogs)
+	r.With(sseAuth, middleware.RequireAdminHTTP).Get(httpx.V1+"/system/traefik-logs", h.TraefikLogs)
 }

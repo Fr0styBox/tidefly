@@ -15,6 +15,7 @@ var (
 	ErrEmailTaken         = errors.New("email already registered")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrAccountInactive    = errors.New("account is inactive")
+	ErrRegistrationClosed = errors.New("registration is closed")
 )
 
 type TokenPair struct {
@@ -61,16 +62,16 @@ func (s *AuthService) Register(ctx context.Context, input RegisterInput) (*model
 	if err != nil {
 		return nil, nil, err
 	}
-	role := models.RoleMember
-	if count == 0 {
-		role = models.RoleAdmin
+	// Later accounts are created by an administrator.
+	if count > 0 {
+		return nil, nil, ErrRegistrationClosed
 	}
 
 	user := &models.User{
 		Name:     input.Name,
 		Email:    input.Email,
 		Password: hashed,
-		Role:     role,
+		Role:     models.RoleAdmin,
 		Active:   true,
 	}
 	if err := s.store.Create(user); err != nil {

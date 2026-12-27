@@ -1,0 +1,77 @@
+package access
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/codifystudios/tidefly/internal/plane/models"
+)
+
+// projectLabels name the project of a container; the plane, the agent and older
+// releases each set their own.
+var projectLabels = []string{LabelProject, LabelProjectID, "tidefly.project_id"}
+
+// Scope is what one user may reach.
+type Scope struct {
+	Admin    bool
+	projects map[string]bool
+	networks map[string]bool
+}
+
+// Scope returns the reach of the signed-in user. Without a user it is empty.
+func (s *Store) Scope(ctx context.Context) (Scope, error) {
+	user := CurrentUser(ctx)
+	if user == nil {
+		return Scope{}, nil
+	}
+	if user.Role == string(models.RoleAdmin) {
+		return Scope{Admin: true}, nil
+	}
+	var ids []string
+	if err := s.db.WithContext(ctx).Model(&models.ProjectMember{}).
+		Where("user_id = ?", user.UserID).Pluck("project_id", &ids).Error; err != nil {
+		return Scope{}, fmt.Errorf("load memberships: %w", err)
+	}
+	var projects []models.Project
+	if len(ids) > 0 {
+		if err := s.db.WithContext(ctx).Where("id IN ?", ids).Find(&projects).Error; err != nil {
+			return Scope{}, fmt.Errorf("load projects: %w", err)
+		}
+	}
+	scope := Scope{projects: map[string]bool{}, networks: map[string]bool{}}
+	for _, p := range projects {
+		scope.projects[p.ID] = true
+		if p.NetworkName != "" {
+			scope.networks[p.NetworkName] = true
+		}
+	}
+	return scope, nil
+}
+
+// Project reports whether the user may reach the project.
+func (s Scope) Project(id string) bool {
+	return s.Admin || s.projects[id]
+}
+
+// Network reports whether the user may reach the network.
+func (s Scope) Network(name string) bool {
+	return s.Admin || s.networks[name]
+}
+
+// Container reports whether the user may reach a container. Tidefly's own
+// containers are for administrators only.
+func (s Scope) Container(labels map[string]string, networks []string) bool {
+	if s.Admin {
+		return true
+	}
+	if IsInternal(labels) {
+		return false
+	}
+	for _, key := range projectLabels {
+		if id := labels[key]; id != "" {
+			return s.projects[id]
+		}
+	}
+	return slices.ContainsFunc(networks, s.Network)
+}

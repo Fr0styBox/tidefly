@@ -17,6 +17,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/notification"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
+	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 	"gorm.io/gorm"
 )
@@ -158,14 +159,15 @@ func (h *ServiceWorkers) markFailed(svc *models.Service, err error) {
 	}
 }
 
-func (h *ServiceWorkers) removeContainers(ctx context.Context, serviceName string) {
+// removeContainers removes the containers of one service. Names are chosen by
+// users, so only the ID label identifies them.
+func (h *ServiceWorkers) removeContainers(ctx context.Context, serviceID uuid.UUID) {
 	containers, err := h.rt.ListContainers(ctx, true)
 	if err != nil {
 		return
 	}
 	for _, ct := range containers {
-		if ct.Labels["tidefly.service"] == serviceName || ct.Name == serviceName ||
-			strings.HasPrefix(ct.Name, serviceName+"-") {
+		if ct.Labels["tidefly.service-id"] == serviceID.String() {
 			_ = h.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
 			_ = h.rt.DeleteContainer(ctx, ct.ID, true)
 		}
@@ -214,7 +216,7 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 	if svc.ManifestJSON == "" {
 		return fmt.Errorf("no manifest stored")
 	}
-	h.removeContainers(ctx, svc.Name)
+	h.removeContainers(ctx, svc.ID)
 
 	var raw manifest.ServiceManifest
 	if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
@@ -353,8 +355,10 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 	}
 
 	if resolved.Name != "" && svc.Name != resolved.Name {
-		w.h.db.Model(&svc).Update("name", resolved.Name)
-		svc.Name = resolved.Name
+		if err := w.h.claimName(ctx, &svc, resolved.Name); err != nil {
+			w.h.markFailed(&svc, err)
+			return river.JobCancel(err)
+		}
 	}
 
 	// Decide placement before doing any actual work — a worker deploy
@@ -595,7 +599,7 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 			return err
 		}
 	default:
-		w.h.removeContainers(ctx, svc.Name)
+		w.h.removeContainers(ctx, svc.ID)
 		isPodman := w.h.rt.Type() == runtime.RuntimePodman
 		spec := manifest.ToContainerSpec(resolved, primaryNet, isPodman)
 		spec.Labels["tidefly.service-id"] = svc.ID.String()
@@ -678,7 +682,7 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 			return err
 		}
 	} else if p.Image != "" {
-		w.h.removeContainers(ctx, svc.Name)
+		w.h.removeContainers(ctx, svc.ID)
 		primaryNet, _ := w.h.primaryNetwork(ctx, svc.ProjectID)
 		resolved, err := manifest.Resolve(&raw)
 		if err != nil {
@@ -758,7 +762,7 @@ func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) err
 		}
 	}
 
-	w.h.removeContainers(ctx, svc.Name)
+	w.h.removeContainers(ctx, svc.ID)
 	if err := w.forget(ctx, &svc); err != nil {
 		return err
 	}

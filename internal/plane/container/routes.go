@@ -24,7 +24,7 @@ func (h *Handler) RegisterRoutes(
 	huma.Register(api, httpx.Op("containers-update-resources", "PATCH", httpx.V1+"/containers/{id}/resources", "Update resource limits", "Containers", mw...), h.updateResources)
 
 	// ── SSE / WebSocket ───────────────────────────────────────────────────────
-	r.With(sseAuth).Get(httpx.V1+"/containers/{id}/logs", h.Logs)
-	r.With(sseAuth).Get(httpx.V1+"/containers/{id}/stats", h.Stats)
-	r.With(sseAuth).Get(httpx.V1+"/containers/{id}/exec", h.Exec)
+	r.With(sseAuth).Get(httpx.V1+"/containers/{id}/logs", h.authorized(h.Logs))
+	r.With(sseAuth).Get(httpx.V1+"/containers/{id}/stats", h.authorized(h.Stats))
+	r.With(sseAuth).Get(httpx.V1+"/containers/{id}/exec", h.authorized(h.Exec))
 }

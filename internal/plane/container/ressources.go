@@ -51,6 +51,9 @@ type updateResourcesOutput struct {
 }
 
 func (h *Handler) getResources(ctx context.Context, input *getResourcesInput) (*getResourcesOutput, error) {
+	if _, err := h.authorize(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	details, err := h.runtime.GetContainer(ctx, input.ID)
 	if err != nil {
 		return nil, huma404("container not found")
@@ -86,6 +89,9 @@ func (h *Handler) getResources(ctx context.Context, input *getResourcesInput) (*
 }
 
 func (h *Handler) updateResources(ctx context.Context, input *updateResourcesInput) (*updateResourcesOutput, error) {
+	if _, err := h.authorize(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	details, err := h.runtime.GetContainer(ctx, input.ID)
 	if err != nil {
 		return nil, huma404("container not found")
