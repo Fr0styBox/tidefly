@@ -2,8 +2,11 @@ package converter
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"gopkg.in/yaml.v3"
 )
@@ -31,7 +34,14 @@ func convertCompose(input ConvertInput) (*Result, error) {
 
 	var manifests []*manifest.ServiceManifest
 
-	for svcName, svc := range cf.Services {
+	// A domain routes to one service only.
+	web := ""
+	if input.Domain != "" {
+		web = webService(cf.Services)
+	}
+
+	for _, svcName := range slices.Sorted(maps.Keys(cf.Services)) {
+		svc := cf.Services[svcName]
 		if svc.Image == "" {
 			return nil, fmt.Errorf("compose converter: service %q has no image; building from compose is not supported", svcName)
 		}
@@ -73,10 +83,11 @@ func convertCompose(input ConvertInput) (*Result, error) {
 					Strategy: "rolling",
 				},
 				DependsOn: dependsOn,
+				Link:      &runtime.NetworkLink{Network: stackNetwork(input.ProjectID, stackName), Alias: svcName},
 			},
 		}
 
-		if input.Expose && len(svc.Ports) > 0 {
+		if input.Expose && len(svc.Ports) > 0 && (web == "" || web == svcName) {
 			m.Spec.Expose = &manifest.ExposeSpec{
 				Port:   firstContainerPort(svc.Ports),
 				Domain: input.Domain,

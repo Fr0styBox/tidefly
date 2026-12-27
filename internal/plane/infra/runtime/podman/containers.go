@@ -362,6 +362,14 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		"netns":          map[string]any{"nsmode": "bridge"},
 		"networks":       map[string]any{spec.Network: map[string]any{}},
 	}
+	if l := spec.Link; l != nil {
+		// An existing network is not an error for the create call below.
+		_ = p.CreateNetwork(ctx, l.Network)
+		body["networks"] = map[string]any{
+			spec.Network: map[string]any{},
+			l.Network:    map[string]any{"aliases": []string{l.Alias}},
+		}
+	}
 	if len(cmd) > 0 {
 		body["command"] = cmd
 	}

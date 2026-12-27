@@ -143,6 +143,8 @@ func convertServiceManifest(ctx context.Context, input ConvertInput) (*Result, e
 		return nil, fmt.Errorf("manifest converter: metadata.name is required")
 	}
 
+	m.Spec.Link = nil // only the Compose import links services
+
 	result := &Result{Manifests: []*manifest.ServiceManifest{&m}}
 
 	// If the manifest has a build spec, resolve it into a build result
@@ -183,6 +185,7 @@ func convertStackManifest(_ context.Context, input ConvertInput) (*Result, error
 		ComposeYAML: sm.Spec.Compose,
 		Name:        sm.Metadata.Name,
 		StackName:   sm.Metadata.Name,
+		ProjectID:   input.ProjectID,
 		Domain:      sm.Spec.Domain,
 		Expose:      sm.Spec.Expose,
 	}

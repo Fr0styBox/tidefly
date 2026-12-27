@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	dockernetwork "github.com/docker/docker/api/types/network"
 )
@@ -57,6 +59,19 @@ func (d *Runtime) DisconnectNetwork(ctx context.Context, containerID, networkNam
 	err := d.client.NetworkDisconnect(ctx, networkName, containerID, true)
 	if err != nil {
 		return fmt.Errorf("disconnect network %q from container %q: %w", networkName, containerID, err)
+	}
+	return nil
+}
+
+// join connects a container to its link network, creating it first.
+func (d *Runtime) join(ctx context.Context, containerID string, l *runtime.NetworkLink) error {
+	if err := d.CreateNetwork(ctx, l.Network); err != nil && !cerrdefs.IsConflict(err) {
+		return fmt.Errorf("create network %q: %w", l.Network, err)
+	}
+	err := d.client.NetworkConnect(ctx, l.Network, containerID,
+		&dockernetwork.EndpointSettings{Aliases: []string{l.Alias}})
+	if err != nil {
+		return fmt.Errorf("connect network %q: %w", l.Network, err)
 	}
 	return nil
 }

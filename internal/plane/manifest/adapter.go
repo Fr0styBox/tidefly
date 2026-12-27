@@ -58,6 +58,7 @@ func ToContainerSpec(r *ResolvedManifest, networkName string, isPodman bool) run
 		Healthcheck: hc,
 		Restart:     restart,
 		Network:     networkName,
+		Link:        r.Link,
 	}
 }
 

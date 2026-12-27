@@ -3,6 +3,8 @@ package manifest
 import (
 	"fmt"
 	"strings"
+
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
 var defaults = struct {
@@ -64,6 +66,7 @@ type ResolvedManifest struct {
 	Health      ResolvedHealth
 	Scaling     ResolvedScaling
 	DependsOn   []string
+	Link        *runtime.NetworkLink
 	Alerts      ResolvedAlerts
 	Maintenance ResolvedMaintenance
 
@@ -250,6 +253,7 @@ func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 	r.Scaling = scaling
 
 	r.DependsOn = m.Spec.DependsOn
+	r.Link = m.Spec.Link
 
 	alerts := ResolvedAlerts{OnCrash: true}
 	if m.Spec.Alerts != nil {

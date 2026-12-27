@@ -1,5 +1,7 @@
 package manifest
 
+import "github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+
 // ── Service Manifest ──────────────────────────────────────────────────────────
 
 // ServiceManifest is the top-level Tidefly service definition.
@@ -39,6 +41,8 @@ type ServiceSpec struct {
 	DependsOn   []string         `json:"dependsOn,omitempty"`
 	Alerts      *AlertSpec       `json:"alerts,omitempty"`
 	Maintenance *MaintenanceSpec `json:"maintenance,omitempty"`
+	// Link is set by the Compose import; user manifests cannot set it.
+	Link *runtime.NetworkLink `json:"link,omitempty"`
 }
 
 type ContainerSpec struct {

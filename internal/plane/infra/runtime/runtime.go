@@ -66,6 +66,14 @@ type ContainerSpec struct {
 	// Args replaces the image's command without a shell. It wins over Command.
 	Args    []string
 	Network string
+	// Link joins a second network where peers find the container by an alias.
+	Link *NetworkLink
+}
+
+// NetworkLink is a network and the name of the container on it.
+type NetworkLink struct {
+	Network string `json:"network"`
+	Alias   string `json:"alias"`
 }
 
 type PortBinding struct {

@@ -229,6 +229,12 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		return fmt.Errorf("docker create container %q: %w", spec.Name, err)
 	}
 
+	if l := spec.Link; l != nil {
+		if err := d.join(ctx, resp.ID, l); err != nil {
+			return err
+		}
+	}
+
 	if err := d.client.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
 		return fmt.Errorf("docker start container %q: %w", spec.Name, err)
 	}
