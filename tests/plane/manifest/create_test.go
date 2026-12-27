@@ -48,9 +48,10 @@ func TestManifestServicesAreStoredUnderTheirName(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{"m" + uuid.NewString(), "m" + uuid.NewString()}
+	var queued []string // ids of the services with a deploy job
 	t.Cleanup(func() {
 		db.Unscoped().Delete(&models.Service{}, "id = ? OR name IN ?", nameless.ID, names)
-		_, _ = pool.Exec(ctx, "DELETE FROM river_job WHERE kind = 'service:deploy'")
+		_, _ = pool.Exec(ctx, "DELETE FROM river_job WHERE args->>'service_id' = ANY($1)", queued)
 	})
 	of := func(name string) manifest.DeployInput {
 		return manifest.DeployInput{ManifestJSON: fmt.Sprintf(`{"kind":"service","metadata":{"name":%q}}`, name)}
@@ -60,6 +61,7 @@ func TestManifestServicesAreStoredUnderTheirName(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		queued = append(queued, got.Service.ID.String())
 		if got.Service.Name != name {
 			t.Errorf("stored as %q, want %q", got.Service.Name, name)
 		}
