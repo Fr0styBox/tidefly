@@ -6,6 +6,7 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 )
 
@@ -110,6 +111,15 @@ func (h *Handler) create(ctx context.Context, input *webhookCreateInput) (*creat
 	user, err := h.store.CheckProjectAccess(ctx, input.PID)
 	if err != nil {
 		return nil, err
+	}
+	if id := input.Body.GitIntegrationID; id != nil && *id != "" {
+		ok, err := h.integrations.UsableIn(ctx, *id, user.ID, input.PID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, huma.Error403Forbidden("git integration is not available in this project")
+		}
 	}
 	rawSecret, err := GenerateSecret()
 	if err != nil {

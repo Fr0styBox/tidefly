@@ -13,9 +13,11 @@ import (
 )
 
 type Handler struct {
-	mgr        *Manager
-	log        *applogger.Logger
-	templateLd *template.Loader
+	mgr          *Manager
+	db           *gorm.DB
+	integrations *git.Store
+	log          *applogger.Logger
+	templateLd   *template.Loader
 }
 
 func NewHandler(
@@ -29,8 +31,10 @@ func NewHandler(
 	ingressAdapter ingress.Adapter,
 ) *Handler {
 	return &Handler{
-		mgr:        NewManager(db, deployer, queue, log, gitSvc, rt, ingressAdapter),
-		log:        log,
-		templateLd: templateLd,
+		mgr:          NewManager(db, deployer, queue, log, gitSvc, rt, ingressAdapter),
+		db:           db,
+		integrations: git.NewStore(db),
+		log:          log,
+		templateLd:   templateLd,
 	}
 }

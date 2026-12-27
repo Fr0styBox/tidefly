@@ -63,7 +63,7 @@ tasks:
       - 'bin'
 
   test:
-    command: 'go test ./...'
+    command: 'go test -p 1 ./...'
     inputs:
       - '@group(backend)'
 

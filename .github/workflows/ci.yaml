@@ -55,7 +55,7 @@ jobs:
           REDIS_URL: redis://localhost:6379
           APP_ENV: test
           APP_SECRET_KEY: test-secret-key-for-ci-only-32chars
-        run: go test ./... -race -coverprofile=coverage.txt -covermode=atomic
+        run: go test -p 1 ./... -race -coverprofile=coverage.txt -covermode=atomic
       - uses: codecov/codecov-action@v7
         with:
           flags: backend

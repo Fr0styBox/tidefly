@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -114,4 +115,20 @@ func (s *Store) SetShares(integrationID string, projectIDs []string) error {
 
 func (s *Store) Reload(m *models.GitIntegration) {
 	s.db.Preload("Shares").First(m, "id = ?", m.ID)
+}
+
+// UsableIn reports whether a user may use an integration in a project: it must
+// belong to the user or be shared with the project. Callers check that the user
+// may reach the project.
+func (s *Store) UsableIn(ctx context.Context, id, userID, projectID string) (bool, error) {
+	var count int64
+	err := s.db.WithContext(ctx).Model(&models.GitIntegration{}).
+		Where("id::text = ?", id).
+		Where("user_id::text = ? OR EXISTS (?)", userID, s.db.Model(&models.GitIntegrationShare{}).
+			Select("1").Where("integration_id::text = ? AND project_id::text = ?", id, projectID)).
+		Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("check integration access: %w", err)
+	}
+	return count > 0, nil
 }

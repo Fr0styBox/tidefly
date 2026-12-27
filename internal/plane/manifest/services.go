@@ -26,10 +26,17 @@ func (h *Handler) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	views := make([]serviceView, len(services))
+	allowed, err := h.reachable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]serviceView, 0, len(services))
 	for i := range services {
+		if !allowed(services[i].ProjectID) {
+			continue
+		}
 		rt, drift := h.mgr.BuildView(ctx, &services[i])
-		views[i] = serviceView{Service: services[i], Runtime: rt, Drift: drift}
+		views = append(views, serviceView{Service: services[i], Runtime: rt, Drift: drift})
 	}
 	return &listOutput{Body: views}, nil
 }
@@ -45,9 +52,9 @@ type getOutput struct {
 }
 
 func (h *Handler) get(ctx context.Context, input *getInput) (*getOutput, error) {
-	svc, err := h.mgr.Get(input.ID)
+	svc, err := h.load(ctx, input.ID)
 	if err != nil {
-		return nil, huma404("service not found")
+		return nil, err
 	}
 	rt, drift := h.mgr.BuildView(ctx, svc)
 	return &getOutput{Body: serviceView{Service: *svc, Runtime: rt, Drift: drift}}, nil
@@ -67,6 +74,9 @@ type createOutput struct {
 }
 
 func (h *Handler) create(ctx context.Context, input *serviceCreateInput) (*createOutput, error) {
+	if err := h.authorizeDeploy(ctx, input.Body.ProjectID, input.Body.GitIntegrationID); err != nil {
+		return nil, err
+	}
 	result, err := h.mgr.Create(ctx, input.Body)
 	if err != nil {
 		h.log.Audit(ctx, applogger.AuditEntry{
@@ -117,6 +127,9 @@ type createFromTemplateOutput struct {
 }
 
 func (h *Handler) createFromTemplate(ctx context.Context, input *createFromTemplateInput) (*createFromTemplateOutput, error) {
+	if err := h.authorizeDeploy(ctx, input.Body.ProjectID, ""); err != nil {
+		return nil, err
+	}
 	if h.templateLd == nil {
 		return nil, huma400("template loader not available")
 	}
@@ -185,6 +198,9 @@ type updateOutput struct {
 }
 
 func (h *Handler) update(ctx context.Context, input *serviceUpdateInput) (*updateOutput, error) {
+	if _, err := h.load(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	svc, err := h.mgr.Update(ctx, input.ID, UpdateRequest{
 		Image:    input.Body.Image,
 		Env:      input.Body.Env,
@@ -207,6 +223,9 @@ type deleteInput struct {
 }
 
 func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, error) {
+	if _, err := h.load(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	err := h.mgr.Delete(ctx, input.ID)
 	h.log.Audit(ctx, applogger.AuditEntry{
 		Action:     applogger.AuditContainerDelete,
@@ -237,6 +256,9 @@ type redeployOutput struct {
 }
 
 func (h *Handler) redeploy(ctx context.Context, input *redeployInput) (*redeployOutput, error) {
+	if _, err := h.load(ctx, input.ID); err != nil {
+		return nil, err
+	}
 	svc, err := h.mgr.Redeploy(ctx, input.ID, input.Body.Image)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
