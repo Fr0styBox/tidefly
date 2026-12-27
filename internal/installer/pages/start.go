@@ -587,6 +587,7 @@ func patchEnvForLocal(envFile string) error {
 		return err
 	}
 	content := string(data)
+	content = strings.ReplaceAll(content, "@tidefly_postgres:", "@localhost:")
 	content = strings.ReplaceAll(content, "@postgres:", "@localhost:")
 	content = strings.ReplaceAll(content, "TRAEFIK_ENABLED=true", "TRAEFIK_ENABLED=false")
 	return os.WriteFile(envFile, []byte(content), 0o600)

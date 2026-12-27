@@ -277,8 +277,9 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		}
 	}
 
-	// Remove existing container with same name — ignore errors (404 = doesn't exist, that's fine)
-	_, _ = p.c.delete(ctx, "/libpod/containers/"+escPath(spec.Name), url.Values{"force": []string{"true"}})
+	if err := runtime.MakeRoom(ctx, p, spec); err != nil {
+		return err
+	}
 
 	// Port mappings
 	type portMapping struct {

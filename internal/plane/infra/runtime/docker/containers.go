@@ -143,10 +143,8 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		_ = reader.Close()
 	}
 
-	// Remove existing container with same name if present
-	existing, inspectErr := d.client.ContainerInspect(ctx, spec.Name)
-	if inspectErr == nil {
-		_ = d.client.ContainerRemove(ctx, existing.ID, container.RemoveOptions{Force: true})
+	if err := runtime.MakeRoom(ctx, d, spec); err != nil {
+		return err
 	}
 
 	// Port bindings

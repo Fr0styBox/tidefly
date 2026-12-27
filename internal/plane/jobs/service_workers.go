@@ -191,6 +191,9 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 	if err != nil {
 		return err
 	}
+	if err := manifest.Free(ctx, h.db, h.rt, svc, svc.Name); err != nil {
+		return err
+	}
 	h.removeContainers(ctx, svc.ID)
 
 	isPodman := h.rt.Type() == runtime.RuntimePodman
@@ -402,15 +405,19 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 	case "blue-green":
 		if err := deployBlueGreen(ctx, w.h, &svc, resolved); err != nil {
 			w.h.markFailed(&svc, err)
-			return err
+			return cancelRefusal(err)
 		}
 	default:
+		if err := manifest.Free(ctx, w.h.db, w.h.rt, &svc, svc.Name); err != nil {
+			w.h.markFailed(&svc, err)
+			return cancelRefusal(err)
+		}
 		w.h.removeContainers(ctx, svc.ID)
 		isPodman := w.h.rt.Type() == runtime.RuntimePodman
 		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
 		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
 			w.h.markFailed(&svc, err)
-			return fmt.Errorf("create container: %w", err)
+			return cancelRefusal(fmt.Errorf("create container: %w", err))
 		}
 	}
 
@@ -488,11 +495,15 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 		if err != nil {
 			return err
 		}
+		if err := manifest.Free(ctx, w.h.db, w.h.rt, &svc, svc.Name); err != nil {
+			w.h.markFailed(&svc, err)
+			return cancelRefusal(err)
+		}
 		w.h.removeContainers(ctx, svc.ID)
 		isPodman := w.h.rt.Type() == runtime.RuntimePodman
 		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
 		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
-			return fmt.Errorf("create container: %w", err)
+			return cancelRefusal(fmt.Errorf("create container: %w", err))
 		}
 	}
 
@@ -980,7 +991,10 @@ func (w *AutoscaleWorker) scaleUp(ctx context.Context, svc *models.Service, reso
 	if err != nil {
 		return err
 	}
-	name := fmt.Sprintf("%s-%d", svc.Name, current+1)
+	name, err := manifest.NextReplica(ctx, w.h.db, w.h.rt, svc)
+	if err != nil {
+		return err
+	}
 	spec := manifest.Container(svc, resolved, name, network, w.h.rt.Type() == runtime.RuntimePodman)
 	w.h.log.Info("jobs", fmt.Sprintf("autoscale UP: %s %d→%d", svc.Name, current, current+1))
 	return w.h.rt.CreateContainer(ctx, spec)

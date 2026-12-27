@@ -48,6 +48,9 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 	if err != nil {
 		return err
 	}
+	if err := manifest.Free(ctx, h.db, h.rt, svc, newName); err != nil {
+		return err
+	}
 	spec := manifest.Container(svc, resolved, newName, network, h.rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 

@@ -235,7 +235,9 @@ func (r *RuntimeClient) Deploy(ctx context.Context, cmd *agentpb.CmdDeploy) (str
 	}
 
 	containerName := fmt.Sprintf("tidefly_%s_%s", cmd.ProjectId, cmd.ServiceName)
-	_ = r.docker.ContainerRemove(ctx, containerName, container.RemoveOptions{Force: true})
+	if err := r.makeRoom(ctx, containerName, labels); err != nil {
+		return "", 0, err
+	}
 
 	if cmd.Network != "" {
 		if err := r.ensureNetwork(ctx, cmd.Network); err != nil {

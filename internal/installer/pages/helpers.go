@@ -42,7 +42,7 @@ func generateSecrets(environment string) (string, error) {
 	pgPass = sanitizePassword(pgPass)
 
 	isDev := environment == EnvDevelopmentLocal
-	dbHost := svcPostgres
+	dbHost := "tidefly_postgres"
 	if isDev {
 		dbHost = "localhost"
 	}

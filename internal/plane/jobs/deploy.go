@@ -93,6 +93,11 @@ func (w *DeployWorker) deploy(
 			return river.JobCancel(err)
 		}
 	}
+	public := resolved.Exposed || svc.ProjectID == ""
+	if err := manifest.CheckName(ctx, w.h.db, w.h.rt, svc, public); err != nil {
+		w.h.markFailed(svc, err)
+		return cancelRefusal(err)
+	}
 	err = CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes)
 	if err == nil {
 		err = ClaimVolumes(ctx, w.h.db, svc.ProjectID, resolved.Container.Volumes)
@@ -146,7 +151,7 @@ func (w *DeployWorker) deploy(
 
 	if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
 		w.h.markFailed(svc, err)
-		return fmt.Errorf("create container: %w", err)
+		return cancelRefusal(fmt.Errorf("create container: %w", err))
 	}
 
 	// Traefik picks up the route automatically via HTTP Provider — no explicit registration needed.

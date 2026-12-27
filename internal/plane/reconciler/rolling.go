@@ -74,7 +74,10 @@ func (r *Reconciler) rolling(ctx context.Context, svc *models.Service, resolved 
 
 	// Scale up to desired if needed
 	for i := len(current); i < desiredReplicas; i++ {
-		newName := fmt.Sprintf("%s-%d", svc.Name, i+1)
+		newName, err := manifest.NextReplica(ctx, r.db, r.rt, svc)
+		if err != nil {
+			return fmt.Errorf("rolling: %w", err)
+		}
 		spec := manifest.Container(svc, resolved, newName, network, isPodman)
 
 		if err := r.rt.CreateContainer(ctx, spec); err != nil {

@@ -363,6 +363,10 @@ func (r *Reconciler) heal(ctx context.Context, svc *models.Service, resolved *ma
 		r.log.Error("reconciler", fmt.Sprintf("heal: network of %q", svc.Name), err)
 		return
 	}
+	if err := manifest.Free(ctx, r.db, r.rt, svc, svc.Name); err != nil {
+		r.log.Error("reconciler", fmt.Sprintf("heal: name of %q", svc.Name), err)
+		return
+	}
 	r.removeContainers(ctx, svc.ID)
 
 	spec := manifest.Container(svc, resolved, svc.Name, network, r.rt.Type() == runtime.RuntimePodman)
@@ -380,10 +384,14 @@ func (r *Reconciler) heal(ctx context.Context, svc *models.Service, resolved *ma
 }
 
 func (r *Reconciler) scaleUp(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest, current int) {
-	newName := fmt.Sprintf("%s-%d", svc.Name, current+1)
 	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
 	if err != nil {
 		r.log.Error("reconciler", fmt.Sprintf("scale up: network of %q", svc.Name), err)
+		return
+	}
+	newName, err := manifest.NextReplica(ctx, r.db, r.rt, svc)
+	if err != nil {
+		r.log.Error("reconciler", fmt.Sprintf("scale up: name for %q", svc.Name), err)
 		return
 	}
 	spec := manifest.Container(svc, resolved, newName, network, r.rt.Type() == runtime.RuntimePodman)
@@ -440,12 +448,16 @@ func (r *Reconciler) update(ctx context.Context, svc *models.Service, resolved *
 
 func (r *Reconciler) redeploy(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) {
 	r.log.Info("reconciler", fmt.Sprintf("redeploy: %q (config drift)", svc.Name))
-	r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
 	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
 	if err != nil {
 		r.log.Error("reconciler", fmt.Sprintf("redeploy: network of %q", svc.Name), err)
 		return
 	}
+	if err := manifest.Free(ctx, r.db, r.rt, svc, svc.Name); err != nil {
+		r.log.Error("reconciler", fmt.Sprintf("redeploy: name of %q", svc.Name), err)
+		return
+	}
+	r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
 	r.removeContainers(ctx, svc.ID)
 
 	spec := manifest.Container(svc, resolved, svc.Name, network, r.rt.Type() == runtime.RuntimePodman)

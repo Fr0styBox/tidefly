@@ -3,7 +3,7 @@ package traefik
 const (
 	crowdSecMiddleware = "tidefly-crowdsec"
 	crowdSecPlugin     = "crowdsec-bouncer-traefik-plugin"
-	crowdSecHost       = "crowdsec:8080"
+	crowdSecHost       = "tidefly_crowdsec:8080"
 )
 
 func (p *Provider) crowdSec() bool {

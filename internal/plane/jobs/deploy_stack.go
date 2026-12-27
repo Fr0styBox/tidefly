@@ -19,7 +19,8 @@ var errStackRefused = errors.New("stack refused")
 
 // cancelRefusal stops the job for what a retry cannot change.
 func cancelRefusal(err error) error {
-	if errors.Is(err, errStackRefused) || errors.Is(err, ErrVolumeRefused) {
+	if errors.Is(err, errStackRefused) || errors.Is(err, ErrVolumeRefused) ||
+		errors.Is(err, manifest.ErrNameRefused) || errors.Is(err, runtime.ErrNameTaken) {
 		return river.JobCancel(err)
 	}
 	return err
@@ -78,13 +79,10 @@ func checkStackService(
 	if err != nil {
 		return fmt.Errorf("%w: %w", errStackRefused, err)
 	}
-	var taken int64
-	if err := db.WithContext(ctx).Model(&models.Service{}).
-		Where("name = ? AND id <> ?", resolved.Name, id).Count(&taken).Error; err != nil {
-		return fmt.Errorf("check name: %w", err)
-	}
-	if taken > 0 {
-		return fmt.Errorf("%w: a service named %q already exists", errStackRefused, resolved.Name)
+	public := resolved.Exposed || projectID == ""
+	svc := &models.Service{ID: id, Name: resolved.Name}
+	if err := manifest.CheckName(ctx, db, rt, svc, public); err != nil {
+		return err
 	}
 	return CheckVolumes(ctx, db, rt, projectID, resolved.Container.Volumes)
 }

@@ -28,6 +28,9 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 	if err != nil {
 		return fmt.Errorf("blue-green: %w", err)
 	}
+	if err := manifest.Free(ctx, r.db, r.rt, svc, newName); err != nil {
+		return fmt.Errorf("blue-green: %w", err)
+	}
 	spec := manifest.Container(svc, resolved, newName, network, r.rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 
