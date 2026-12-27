@@ -138,8 +138,12 @@ func ProvideGitService(cfg *config.Config) *git.Service {
 	return git.NewService(cfg.App.SecretKey)
 }
 
-func ProvideWebhookService(cfg *config.Config) *webhook.Service {
-	return webhook.NewService(cfg.App.SecretKey)
+func ProvideWebhookService(cfg *config.Config, db *gorm.DB, log *applogger.Logger) *webhook.Service {
+	svc := webhook.NewService(cfg.App.SecretKey)
+	if err := svc.UpgradeSecrets(context.Background(), db); err != nil {
+		log.Error("webhook", "secret upgrade incomplete", err)
+	}
+	return svc
 }
 
 func ProvideMetricsRegistry() *metrics.Registry {
