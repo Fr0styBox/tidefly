@@ -49,13 +49,18 @@ type StartModel struct {
 	hasError       bool
 	rollingBack    bool
 	waitingForUser bool
+	// keepData is set when an installation existed before this run.
+	keepData bool
 }
 
 func NewStart(cfg SetupConfig) *StartModel {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
 	s.Style = lipgloss.NewStyle().Foreground(styles.Primary)
-	return &StartModel{cfg: cfg, spinner: s, steps: buildSteps(cfg)}
+	m := &StartModel{cfg: cfg, spinner: s, steps: buildSteps(cfg)}
+	_, envFile := m.composePaths()
+	m.keepData = hasData(cfg, envFile)
+	return m
 }
 
 func buildSteps(cfg SetupConfig) []startStep {
@@ -124,7 +129,7 @@ func (m *StartModel) rollback() tea.Cmd {
 		if _, err := os.Stat(envFile); err != nil {
 			return rollbackDone{}
 		}
-		args := []string{cmdCompose, "-f", cf, flagEnvFile, envFile, "down", "--remove-orphans", "--volumes"}
+		args := RollbackArgs(cf, envFile, m.keepData)
 		cmd := exec.CommandContext(context.Background(), rt, args...)
 		cmd.Env = append(os.Environ(), envTypePrefix+m.cfg.Environment)
 		out, err := cmd.CombinedOutput()

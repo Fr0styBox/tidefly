@@ -63,7 +63,8 @@ Traefik and bans addresses that probe or attack; the plane puts the bouncer in f
   bouncers list` must show a recent "Last API pull".
 - It reads the access log of Traefik only. SSH is covered by Fail2ban, not by CrowdSec.
 - Installations from before 2026-12 have a CrowdSec on the host that guards nothing. Run the
-  installer again, then remove the host package.
+  installer again, then remove the host package. Read "Running
+  the installer again" below first.
 - List bans: `docker exec tidefly_crowdsec cscli decisions list`
 - Lift a ban: `docker exec tidefly_crowdsec cscli decisions delete --ip <address>`
 - Behind a CDN or another proxy, Traefik sees the address of that proxy. Configure trusted
@@ -71,7 +72,19 @@ Traefik and bans addresses that probe or attack; the plane puts the bouncer in f
 
 ## Traefik provider token
 
-Traefik reads its routes from the plane and sends `TRAEFIK_PROVIDER_TOKEN` from `.env` along. Without
-the token the plane answers any caller from a private network, and says so in its log. An
-installation from before 2026-12 gets the token by running the installer again, which also writes the
-compose file that sends it. Setting the variable alone, with an older compose file, stops all routes.
+Traefik reads its routes from the plane and sends `TRAEFIK_PROVIDER_TOKEN` along. Without the token
+the plane answers any caller from a private network, and says so in its log.
+
+To add it to an installation from before 2026-12:
+
+1. Add `TRAEFIK_PROVIDER_TOKEN=<output of openssl rand -hex 32>` to `.env`.
+2. Add this line to the `command` of the `traefik` service in `docker-compose.yaml`:
+   `- "--providers.http.headers.X-Tidefly-Token=${TRAEFIK_PROVIDER_TOKEN}"`
+3. Run `docker compose up -d`.
+
+Do both steps together: with the variable but without the line, Traefik loses all routes.
+
+## Running the installer again
+
+Back up the database first. Installer builds from before 2026-12-28 delete the volumes, database
+included, when any step fails.

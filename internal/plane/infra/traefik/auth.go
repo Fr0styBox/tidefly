@@ -1,18 +1,20 @@
 package traefik
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/codifystudios/tidefly/internal/plane/auth"
+	"github.com/codifystudios/tidefly/internal/plane/models"
 )
 
-// ForwardAuthHandler validates a Tidefly session for Traefik's ForwardAuth
-// middleware. Traefik calls this before forwarding a request to a protected
-// service (e.g. the Traefik dashboard).
+// ForwardAuthHandler guards what only administrators may see, the Traefik
+// dashboard: it shows every route and the settings of the middlewares.
 //
-//   - 200 → authenticated. X-User-Id / X-User-Role passed upstream.
+//   - 200 → an administrator. X-User-Id and X-User-Role are passed upstream.
+//   - 403 → signed in, but not an administrator.
 //   - 302 → browser navigation without a valid session → redirect to login.
 //   - 401 → API/XHR without a valid session.
 //
@@ -20,12 +22,14 @@ import (
 //  1. Authorization: Bearer <access-jwt>  — API clients.
 //  2. tfy_rt refresh cookie               — browser sessions. DB-backed, so it
 //     keeps working after the 15-minute access token has expired.
-func ForwardAuthHandler(jwtSvc *auth.JWTService, tokenStore *auth.TokenStore, loginURL string) http.HandlerFunc {
+func ForwardAuthHandler(
+	jwtSvc *auth.JWTService, tokenStore *auth.TokenStore, isAdmin func(context.Context, string) bool, loginURL string,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// 1. Bearer header (API clients / scripts).
 		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 			if claims, err := jwtSvc.ValidateAccessToken(strings.TrimPrefix(h, "Bearer ")); err == nil {
-				grant(w, claims.UserID, claims.Role)
+				answer(w, claims.UserID, claims.Role == string(models.RoleAdmin))
 				return
 			}
 		}
@@ -34,7 +38,7 @@ func ForwardAuthHandler(jwtSvc *auth.JWTService, tokenStore *auth.TokenStore, lo
 		//    survives access-token expiry — the user stays logged in.
 		if c, err := r.Cookie(auth.RefreshCookieName); err == nil && c.Value != "" {
 			if userID, err := tokenStore.ValidateRefreshToken(r.Context(), c.Value); err == nil {
-				grant(w, userID, "")
+				answer(w, userID, isAdmin(r.Context(), userID))
 				return
 			}
 		}
@@ -43,11 +47,13 @@ func ForwardAuthHandler(jwtSvc *auth.JWTService, tokenStore *auth.TokenStore, lo
 	}
 }
 
-func grant(w http.ResponseWriter, userID, role string) {
-	w.Header().Set("X-User-Id", userID)
-	if role != "" {
-		w.Header().Set("X-User-Role", role)
+func answer(w http.ResponseWriter, userID string, admin bool) {
+	if !admin {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
 	}
+	w.Header().Set("X-User-Id", userID)
+	w.Header().Set("X-User-Role", string(models.RoleAdmin))
 	w.WriteHeader(http.StatusOK)
 }
 

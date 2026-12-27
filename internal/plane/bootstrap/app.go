@@ -243,7 +243,7 @@ func (a *App) buildRouter() chi.Router {
 
 	// The Traefik HTTP provider has no token, so only direct private calls get it.
 	if a.cfg.Traefik.Enabled && a.cfg.Traefik.ProviderToken == "" {
-		a.log.Warn("traefik", "no TRAEFIK_PROVIDER_TOKEN, the routes are open to the private network; run the installer again")
+		a.log.Warn("traefik", "no TRAEFIK_PROVIDER_TOKEN, the routes are open to the private network; see docs/operations.md")
 	}
 	r.Get("/api/v1/internal/traefik-config", middleware2.DirectPrivate(a.traefikProvider.Handler()))
 
@@ -253,7 +253,11 @@ func (a *App) buildRouter() chi.Router {
 	if a.cfg.Traefik.BaseDomain != "" {
 		loginURL = fmt.Sprintf("https://dashboard.%s/login", a.cfg.Traefik.BaseDomain)
 	}
-	r.Get("/api/v1/auth/traefik", traefikprovider.ForwardAuthHandler(a.jwtSvc, a.tokenStore, loginURL))
+	isAdmin := func(ctx context.Context, userID string) bool {
+		user, err := auth.NewStore(a.db.WithContext(ctx)).FindByID(userID)
+		return err == nil && user.Role == models.RoleAdmin
+	}
+	r.Get("/api/v1/auth/traefik", traefikprovider.ForwardAuthHandler(a.jwtSvc, a.tokenStore, isAdmin, loginURL))
 
 	humaAPI := humachi.New(r, humaConfig)
 	humaAPI.UseMiddleware(middleware2.InjectHumaContext())
