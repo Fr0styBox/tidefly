@@ -197,6 +197,16 @@ message CmdDeploy {
   repeated VolumeMount volumes = 8;
   string network = 9;
   repeated string command = 10;
+  Healthcheck healthcheck = 11;
+  string restart_policy = 12;
+}
+
+message Healthcheck {
+  repeated string test = 1;
+  int64 interval_ms = 2;
+  int64 timeout_ms = 3;
+  int32 retries = 4;
+  int64 start_period_ms = 5;
 }
 
 // CmdHeal restarts a service from scratch using the stored manifest.

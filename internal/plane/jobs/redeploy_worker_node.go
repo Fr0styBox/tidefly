@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
@@ -15,33 +14,11 @@ import (
 func (w *RedeployWorker) redeployOnWorker(
 	ctx context.Context, svc *models.Service, raw *manifest.ServiceManifest, resolved *manifest.ResolvedManifest,
 ) error {
-	if err := w.sendToWorker(ctx, svc, resolved); err != nil {
+	if err := w.h.deployOnWorker(ctx, svc, resolved); err != nil {
 		w.h.markFailed(svc, err)
 		return err
 	}
 	w.finish(svc, raw, resolved.Scaling.Strategy)
-	return nil
-}
-
-func (w *RedeployWorker) sendToWorker(
-	ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest,
-) error {
-	if resolved.Build != nil {
-		return errors.New("images are built on the plane and cannot be sent to a worker yet")
-	}
-	if w.h.agentClient == nil || !w.h.agentClient.IsConnected(svc.WorkerID) {
-		return fmt.Errorf("worker %s is offline", svc.WorkerID)
-	}
-	if resolved.Scaling.Strategy == "blue-green" {
-		return deployBlueGreen(ctx, w.h, svc, resolved)
-	}
-	res, err := w.h.agentClient.Deploy(ctx, svc.WorkerID, manifest.ToCmdDeploy(svc, resolved, 0))
-	if err != nil {
-		return fmt.Errorf("worker redeploy: %w", err)
-	}
-	if res.AssignedPort > 0 {
-		w.h.db.Model(svc).Update("assigned_port", res.AssignedPort)
-	}
 	return nil
 }
 

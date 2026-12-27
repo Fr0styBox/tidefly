@@ -80,41 +80,6 @@ func (s *Service) RevokeWorkerCert(workerID string, revokedBy string) error {
 		).Error
 }
 
-func (s *Service) RenewExpiring() error {
-	threshold := time.Now().Add(renewBeforeDays * 24 * time.Hour)
-
-	var expiring []models.IssuedCertificate
-	if err := s.db.Where(
-		"revoked = false AND not_after < ? AND renewed_to_id IS NULL",
-		threshold,
-	).Find(&expiring).Error; err != nil {
-		return fmt.Errorf("ca: query expiring certs: %w", err)
-	}
-
-	for _, old := range expiring {
-		var dnsNames []string
-		var ipAddrs []net.IP
-		if old.OwnerType == "plane" {
-			dnsNames = []string{"localhost"}
-			ipAddrs = []net.IP{net.ParseIP("127.0.0.1")}
-		}
-		newIssued, _, _, err := s.issueCert(old.OwnerType, old.OwnerID, old.Subject, dnsNames, ipAddrs)
-		if err != nil {
-			return fmt.Errorf("ca: renew cert for %s/%s: %w", old.OwnerType, old.OwnerID, err)
-		}
-		if err := s.db.Model(&old).Updates(
-			map[string]any{
-				"renewed_to_id": newIssued.ID,
-			},
-		).Error; err != nil {
-			return fmt.Errorf("ca: link renewed cert: %w", err)
-		}
-		newIssued.RenewedFromID = &old.ID
-		s.db.Save(&newIssued)
-	}
-	return nil
-}
-
 func (s *Service) GetWorkerCertPEM(workerID string) (certPEM, keyPEM string, err error) {
 	var issued models.IssuedCertificate
 	if err := s.db.Where(

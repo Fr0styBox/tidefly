@@ -19,6 +19,8 @@ import (
 	"github.com/codifystudios/tidefly/internal/renewal"
 )
 
+var testDB *gorm.DB
+
 func setup(t *testing.T) (*agent.Service, *ca.Service) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -40,6 +42,7 @@ func setup(t *testing.T) (*agent.Service, *ca.Service) {
 			t.Fatal(err)
 		}
 	}
+	testDB = db
 	certs := ca.New(db, make([]byte, 32))
 	if err := certs.Init(); err != nil {
 		t.Fatal(err)
@@ -103,5 +106,20 @@ func TestRenewCertRejectsOldProof(t *testing.T) {
 		if _, err := svc.RenewCert(id, at, sig); (err == nil) != accepted {
 			t.Errorf("age %s: error = %v, accepted should be %v", age, err, accepted)
 		}
+	}
+}
+
+func TestExpiredAgentRegistersAgain(t *testing.T) {
+	svc, certs := setup(t)
+	id := uuid.NewString()
+	if _, err := register(t, svc, certs, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := testDB.Exec("UPDATE issued_certificates SET not_after = now() - interval '1 day' WHERE owner_id = ?",
+		id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := register(t, svc, certs, id); err != nil {
+		t.Fatalf("expired worker refused: %v", err)
 	}
 }

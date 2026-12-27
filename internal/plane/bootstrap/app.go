@@ -158,8 +158,8 @@ func (a *App) startBackgroundServices(eg *errgroup.Group, ctx context.Context) {
 	eg.Go(func() error { return a.reconciler.Run(ctx) })
 	a.log.Info("app", "reconciler started (interval: 30s, worker-hosted services included)")
 
-	a.caService.StartRenewalJob(ctx)
-	a.log.Info("app", "CA certificate renewal job started")
+	a.caService.StartExpiryCheck(ctx)
+	a.log.Info("app", "CA expiry check started")
 
 	eg.Go(func() error { return a.agentSrv.Start(ctx) })
 	a.log.Info("app", fmt.Sprintf("agent gRPC server listening on :%s", a.cfg.App.AgentGRPCPort))

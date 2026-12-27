@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	agentpb "github.com/codifystudios/tidefly/internal/proto"
 )
@@ -48,12 +49,14 @@ func ToCmdDeploy(svc *models.Service, r *ResolvedManifest, hostPort int32) *agen
 	limits := resourceLimitsFromSpec(r.Container.Resources)
 
 	return &agentpb.CmdDeploy{
-		ProjectId:   svc.ProjectID,
-		ServiceName: svc.Name,
-		Image:       r.Container.Image,
-		Command:     r.Container.Command,
-		Env:         env,
-		Ports:       ports,
+		ProjectId:     svc.ProjectID,
+		ServiceName:   svc.Name,
+		Image:         r.Container.Image,
+		Command:       r.Container.Command,
+		Healthcheck:   agentHealthcheck(toHealthcheck(r.Health, r.Expose.Port)),
+		RestartPolicy: mapRestartPolicy(r.Scaling.Restart),
+		Env:           env,
+		Ports:         ports,
 		Labels: map[string]string{
 			"tidefly.service":    svc.Name,
 			"tidefly.service-id": svc.ID.String(),
@@ -62,6 +65,19 @@ func ToCmdDeploy(svc *models.Service, r *ResolvedManifest, hostPort int32) *agen
 		Limits:  limits,
 		Volumes: volumes,
 		Network: proxyNetwork, // safe: the agent creates it on the worker if missing
+	}
+}
+
+func agentHealthcheck(h *runtime.Healthcheck) *agentpb.Healthcheck {
+	if h == nil {
+		return nil
+	}
+	return &agentpb.Healthcheck{
+		Test:          h.Test,
+		IntervalMs:    h.Interval.Milliseconds(),
+		TimeoutMs:     h.Timeout.Milliseconds(),
+		Retries:       int32(h.Retries),
+		StartPeriodMs: h.StartPeriod.Milliseconds(),
 	}
 }
 

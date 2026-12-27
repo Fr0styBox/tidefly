@@ -308,16 +308,9 @@ func (s *Server) buildTLSConfig() (*tls.Config, error) {
 		return nil, fmt.Errorf("get CA cert: %w", err)
 	}
 
-	dnsNames := s.planeCertSANs()
-
-	_, planeCertPEM, planeKeyPEM, err := s.caService.IssuePlaneCert(dnsNames)
-	if err != nil {
-		return nil, fmt.Errorf("issue plane cert: %w", err)
-	}
-
-	cert, err := tls.X509KeyPair([]byte(planeCertPEM), []byte(planeKeyPEM))
-	if err != nil {
-		return nil, fmt.Errorf("load plane cert: %w", err)
+	getCert := s.caService.PlaneCertificate(s.planeCertSANs())
+	if _, err := getCert(nil); err != nil {
+		return nil, err
 	}
 
 	certPool := x509.NewCertPool()
@@ -326,7 +319,7 @@ func (s *Server) buildTLSConfig() (*tls.Config, error) {
 	}
 
 	return &tls.Config{
-		Certificates:     []tls.Certificate{cert},
+		GetCertificate:   getCert,
 		ClientCAs:        certPool,
 		ClientAuth:       tls.RequireAndVerifyClientCert,
 		MinVersion:       tls.VersionTLS13,

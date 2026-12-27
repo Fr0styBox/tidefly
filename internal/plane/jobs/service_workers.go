@@ -668,7 +668,16 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 
 	// Domain change: Traefik picks it up automatically via HTTP Provider (DB-driven).
 
-	if p.Image != "" {
+	if p.Image != "" && svc.WorkerID != "" {
+		resolved, err := manifest.Resolve(&raw)
+		if err != nil {
+			return fmt.Errorf("resolve: %w", err)
+		}
+		if err := w.h.deployOnWorker(ctx, &svc, resolved); err != nil {
+			w.h.markFailed(&svc, err)
+			return err
+		}
+	} else if p.Image != "" {
 		w.h.removeContainers(ctx, svc.Name)
 		primaryNet, _ := w.h.primaryNetwork(ctx, svc.ProjectID)
 		resolved, err := manifest.Resolve(&raw)
@@ -723,6 +732,13 @@ func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) err
 		return fmt.Errorf("service not found: %w", err)
 	}
 
+	if svc.WorkerID != "" {
+		if err := w.h.removeFromWorker(ctx, &svc); err != nil {
+			return err
+		}
+		return w.forget(ctx, &svc)
+	}
+
 	var images, volumes []string
 	if containers, err := w.h.rt.ListContainers(ctx, true); err == nil {
 		for _, ct := range containers {
@@ -742,12 +758,23 @@ func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) err
 		}
 	}
 
-	_ = w.h.ingress.RemoveRoute(ctx, svc.Name)
 	w.h.removeContainers(ctx, svc.Name)
-	if err := w.h.db.Delete(&svc).Error; err != nil {
+	if err := w.forget(ctx, &svc); err != nil {
 		return err
 	}
 
+	if len(images) > 0 || len(volumes) > 0 {
+		w.h.log.Info("jobs", fmt.Sprintf("delete: skipping cleanup enqueue for %q (no client in worker)", svc.Name))
+	}
+	return nil
+}
+
+// forget removes the route and the record of a deleted service.
+func (w *DeleteWorker) forget(ctx context.Context, svc *models.Service) error {
+	_ = w.h.ingress.RemoveRoute(ctx, svc.Name)
+	if err := w.h.db.Delete(svc).Error; err != nil {
+		return err
+	}
 	if w.h.bus != nil {
 		w.h.bus.Publish(eventbus.Event{
 			Type:  eventbus.EventServiceDeleted,
@@ -758,10 +785,6 @@ func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) err
 				ProjectID: svc.ProjectID,
 			},
 		})
-	}
-
-	if len(images) > 0 || len(volumes) > 0 {
-		w.h.log.Info("jobs", fmt.Sprintf("delete: skipping cleanup enqueue for %q (no client in worker)", svc.Name))
 	}
 	return nil
 }
