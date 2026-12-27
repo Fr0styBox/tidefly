@@ -5,12 +5,19 @@ networks:
   tidefly_proxy:
     name: tidefly_proxy
     driver: bridge
+  tidefly_crowdsec:
+    name: tidefly_crowdsec
+    driver: bridge
 
 volumes:
   postgres_data:
     name: tidefly_postgres_data
   traefik_data:
     name: tidefly_traefik_data
+  crowdsec_data:
+    name: tidefly_crowdsec_data
+  crowdsec_config:
+    name: tidefly_crowdsec_config
 
 services:
   traefik:
@@ -29,6 +36,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - tidefly_proxy
+      - tidefly_crowdsec
     command:
       - "--api.dashboard=true"
       - "--api.insecure=false"
@@ -47,8 +55,9 @@ services:
       - "--accesslog=true"
       - "--accesslog.format=json"
       - "--accesslog.fields.headers.defaultmode=drop"
+      - "--accesslog.fields.headers.names.User-Agent=keep"
       - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.moduleName=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
-      - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.version=v1.7.0-alpha"
+      - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.version=v1.8.5"
       - "--experimental.plugins.coraza-http-wasm-traefik.moduleName=github.com/jcchavezs/coraza-http-wasm-traefik"
       - "--experimental.plugins.coraza-http-wasm-traefik.version=v0.3.0"
     healthcheck:
@@ -57,6 +66,26 @@ services:
       timeout: 3s
       retries: 5
       start_period: 60s
+
+  # Started only when COMPOSE_PROFILES holds crowdsec. It reads the access log of
+  # Traefik; the plane adds the bouncer to the routes.
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3
+    container_name: tidefly_crowdsec
+    profiles: [ "crowdsec" ]
+    labels:
+      tidefly.internal: "true"
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: "crowdsecurity/traefik crowdsecurity/http-cve crowdsecurity/whitelist-good-actors"
+      BOUNCER_KEY_traefik: ${CROWDSEC_API_KEY:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./crowdsec-acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro
+      - crowdsec_data:/var/lib/crowdsec/data
+      - crowdsec_config:/etc/crowdsec
+    networks:
+      - tidefly_crowdsec
 
   backend:
     image: tidefly/tidefly-plane:latest

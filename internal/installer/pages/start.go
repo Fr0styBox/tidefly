@@ -151,7 +151,7 @@ func stepPullImages(rt string) error {
 	images := []string{
 		"tidefly/tidefly-plane:latest",
 		"tidefly/tidefly-ui:latest",
-		"traefik:v3.3",
+		"traefik:v3.7",
 		"postgres:18-alpine",
 	}
 	for _, img := range images {
@@ -214,6 +214,10 @@ func stepWriteAssets(cfg SetupConfig, _ string) error {
 	if err := os.WriteFile(cf, composeData, 0o640); err != nil {
 		return fmt.Errorf("failed to write compose file: %w", err)
 	}
+	acquis := filepath.Join(baseDir, "crowdsec-acquis.yaml")
+	if err := os.WriteFile(acquis, assets.CrowdSecAcquis, 0o640); err != nil {
+		return fmt.Errorf("failed to write crowdsec acquisition: %w", err)
+	}
 	return nil
 }
 
@@ -221,6 +225,9 @@ func stepWriteEnv(cfg SetupConfig, rt, envFile string) error {
 	vars := map[string]string{
 		"RUNTIME_TYPE":   rt,
 		"RUNTIME_SOCKET": cfg.SocketPath,
+		// The CrowdSec step, if chosen, turns these on again.
+		envCrowdSec:     "false",
+		envComposeProfs: "",
 	}
 
 	if rt == "podman" {
@@ -273,6 +280,9 @@ func stepStartCore(cfg SetupConfig, rt, cf, envFile string) error {
 		return fmt.Errorf(".env not found: %s", envFile)
 	}
 	args := []string{cmdCompose, "-f", cf, flagEnvFile, envFile, "up", "-d", svcPostgres, "traefik"}
+	if cfg.HardenCrowdSec {
+		args = append(args, svcCrowdSec)
+	}
 	cmd := podmanEnv(exec.CommandContext(context.Background(), rt, args...), rt, cfg.SocketPath, cfg.Environment)
 	out, e := cmd.CombinedOutput()
 	if e != nil {

@@ -50,3 +50,16 @@ The cleanup job is off by default. `JOBS_CLEANUP_STOPPED_CONTAINERS` and
 - Terminate TLS in front of the dashboard and the API.
 - Keep the container socket away from everything but the plane and the agent.
 - Back up PostgreSQL and `APP_SECRET_KEY` together: without the key, stored credentials are lost.
+
+## CrowdSec
+
+The installer offers CrowdSec. It runs as a service of the compose file, reads the access log of
+Traefik and bans addresses that probe or attack; the plane puts the bouncer in front of every route.
+
+- It is on when `.env` holds `COMPOSE_PROFILES=crowdsec`, `CROWDSEC_ENABLED=true` and
+  `CROWDSEC_API_KEY`.
+- If CrowdSec is down, requests pass. Sites stay reachable, without protection.
+- List bans: `docker exec tidefly_crowdsec cscli decisions list`
+- Lift a ban: `docker exec tidefly_crowdsec cscli decisions delete --ip <address>`
+- Behind a CDN or another proxy, Traefik sees the address of that proxy. Configure trusted
+  forwarded headers before turning CrowdSec on, or a ban can hit every visitor.

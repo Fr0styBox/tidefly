@@ -34,7 +34,7 @@ services:
       - "--accesslog.format=json"
       - "--accesslog.fields.headers.defaultmode=drop"
       - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.moduleName=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
-      - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.version=v1.7.0-alpha"
+      - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.version=v1.8.5"
       - "--experimental.plugins.coraza-http-wasm-traefik.moduleName=github.com/jcchavezs/coraza-http-wasm-traefik"
       - "--experimental.plugins.coraza-http-wasm-traefik.version=v0.3.0"
 

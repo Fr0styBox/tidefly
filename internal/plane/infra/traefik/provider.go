@@ -66,6 +66,7 @@ type Middleware struct {
 	RedirectScheme *RedirectScheme `json:"redirectScheme,omitempty"`
 	RateLimit      *RateLimit      `json:"rateLimit,omitempty"`
 	Headers        *Headers        `json:"headers,omitempty"`
+	Plugin         map[string]any  `json:"plugin,omitempty"`
 }
 
 type ForwardAuth struct {
@@ -139,6 +140,7 @@ func (p *Provider) Generate(ctx context.Context) (*TraefikConfig, error) {
 	}
 
 	p.addSharedMiddlewares(cfg)
+	p.addCrowdSec(cfg)
 
 	// Dashboard routes (Tidefly UI + API + optional Traefik dashboard).
 	// The Traefik dashboard is toggled live from the DB (SystemSettings), so
@@ -246,7 +248,7 @@ func (p *Provider) addSharedMiddlewares(cfg *TraefikConfig) {
 // baseMiddlewares is the default chain for exposed services: flood protection
 // + security headers.
 func (p *Provider) baseMiddlewares() []string {
-	return []string{"tidefly-ratelimit", "tidefly-headers"}
+	return p.chain("tidefly-ratelimit", "tidefly-headers")
 }
 
 func (p *Provider) addDashboardRoutes(cfg *TraefikConfig) {
@@ -262,7 +264,7 @@ func (p *Provider) addDashboardRoutes(cfg *TraefikConfig) {
 		Rule:        fmt.Sprintf("Host(`%s`) && PathPrefix(`/api/v1/auth`)", host),
 		Service:     "tidefly-backend-svc",
 		EntryPoints: p.entryPoints(),
-		Middlewares: []string{"tidefly-ratelimit-auth", "tidefly-headers"},
+		Middlewares: p.chain("tidefly-ratelimit-auth", "tidefly-headers"),
 		Priority:    100,
 		TLS:         p.tlsWith(certResolver),
 	}
@@ -323,7 +325,7 @@ func (p *Provider) addTraefikDashboardRoute(cfg *TraefikConfig) {
 		Rule:        fmt.Sprintf("Host(`%s`)", host), // ← nur Host, kein PathPrefix
 		Service:     "api@internal",
 		EntryPoints: p.entryPoints(),
-		Middlewares: []string{"tidefly-ratelimit", "tidefly-headers", "tidefly-auth"},
+		Middlewares: p.chain("tidefly-ratelimit", "tidefly-headers", "tidefly-auth"),
 		TLS:         p.tlsWith(certResolver),
 	}
 }

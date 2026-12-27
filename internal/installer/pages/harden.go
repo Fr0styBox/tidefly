@@ -11,7 +11,6 @@ import (
 
 const (
 	pkgFail2ban = "fail2ban"
-	pkgCrowdSec = "crowdsec"
 
 	distroDebian    = "debian"
 	distroUbuntu    = "ubuntu"
@@ -22,67 +21,6 @@ const (
 	distroAlmaLinux = "almalinux"
 	distroArch      = "arch"
 )
-
-func stepInstallCrowdSec(_ SetupConfig, envFile string) error {
-	if runtime.GOOS != OSLinux {
-		return fmt.Errorf("CrowdSec install is only supported on Linux")
-	}
-
-	ctx := context.Background()
-	distro := detectLinuxDistro()
-
-	repoScript := "curl -s https://install.crowdsec.net | sh"
-	if err := runCmd(ctx, "sh", "-c", repoScript); err != nil {
-		return fmt.Errorf("%s repo setup: %w", pkgCrowdSec, err)
-	}
-
-	switch distro {
-	case distroDebian, distroUbuntu:
-		_ = runCmd(ctx, "apt-get", "update", "-qq")
-		if err := runCmd(ctx, "apt-get", "install", "-y", "-qq", pkgCrowdSec); err != nil {
-			return fmt.Errorf("%s install: %w", pkgCrowdSec, err)
-		}
-	case distroFedora, distroRHEL, distroCentOS, distroRocky, distroAlmaLinux:
-		if err := runCmd(ctx, "dnf", "install", "-y", pkgCrowdSec); err != nil {
-			return fmt.Errorf("%s install: %w", pkgCrowdSec, err)
-		}
-	default:
-		return fmt.Errorf("unsupported distro for %s: %s", pkgCrowdSec, distro)
-	}
-
-	if err := runCmd(ctx, "systemctl", "enable", "--now", pkgCrowdSec); err != nil {
-		return fmt.Errorf("%s service: %w", pkgCrowdSec, err)
-	}
-
-	collections := []string{
-		"crowdsecurity/linux",
-		"crowdsecurity/caddy",
-		"crowdsecurity/http-cve",
-		"crowdsecurity/whitelist-good-actors",
-	}
-	for _, col := range collections {
-		_ = runCmd(ctx, "cscli", "collections", "install", col)
-	}
-
-	// Delete existing bouncer if present (idempotent reinstall)
-	_ = runCmd(ctx, "cscli", "bouncers", "delete", "caddy-bouncer")
-
-	out, err := runCmdOutput(ctx, "cscli", "bouncers", "add", "caddy-bouncer", "--output", "raw")
-	if err != nil {
-		return fmt.Errorf("crowdsec bouncer registration: %w", err)
-	}
-
-	apiKey := strings.TrimSpace(out)
-	if apiKey == "" {
-		return fmt.Errorf("crowdsec: empty bouncer API key")
-	}
-
-	vars := map[string]string{
-		"CROWDSEC_API_KEY": apiKey,
-		"CROWDSEC_ENABLED": "true",
-	}
-	return writeEnvVars(envFile, vars)
-}
 
 func stepInstallFail2ban() error {
 	if runtime.GOOS != OSLinux {
@@ -141,12 +79,6 @@ func runCmd(ctx context.Context, name string, args ...string) error {
 		return fmt.Errorf("%s: %w", strings.TrimSpace(buf.String()), err)
 	}
 	return nil
-}
-
-func runCmdOutput(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	out, err := cmd.Output()
-	return string(out), err
 }
 
 func detectLinuxDistro() string {

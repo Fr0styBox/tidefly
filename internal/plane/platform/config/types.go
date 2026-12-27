@@ -67,6 +67,10 @@ type TraefikConfig struct {
 	ACMEEmail        string
 	ACMEStaging      bool
 	DashboardEnabled bool
+	// CrowdSec adds the bouncer to every route. The key is the one the CrowdSec
+	// container registered for Traefik.
+	CrowdSecEnabled bool
+	CrowdSecAPIKey  string
 }
 
 type LoggerConfig struct {
