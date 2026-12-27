@@ -7,6 +7,7 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/platform/ca"
+	"github.com/codifystudios/tidefly/internal/renewal"
 )
 
 var (
@@ -45,8 +46,9 @@ func NewService(store *Store, caService *ca.Service) *Service {
 }
 
 func (s *Service) Register(input WorkerRegisterInput) (*models.WorkerNode, *CertBundle, error) {
-	if s.store.ExistsByID(input.WorkerID) {
-		return nil, nil, ErrWorkerExists
+	existing, err := s.reEnrollable(input.WorkerID)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	token, err := s.caService.ConsumeRegistrationToken(input.Token, input.WorkerID)
@@ -70,16 +72,46 @@ func (s *Service) Register(input WorkerRegisterInput) (*models.WorkerNode, *Cert
 		RuntimeType:        input.RuntimeType,
 		RegisteredByUserID: token.CreatedByUserID,
 	}
-	if err := s.store.Create(worker); err != nil {
+	save := s.store.Create
+	if existing != nil {
+		worker.CreatedAt = existing.CreatedAt
+		save = s.store.Save
+	}
+	if err := save(worker); err != nil {
 		return nil, nil, err
 	}
 
 	return worker, bundle, nil
 }
 
-func (s *Service) RenewCert(workerID string) (*CertBundle, error) {
+// reEnrollable returns the worker registering again, or nil for a new one.
+// A known worker is refused while it is revoked or its certificate works.
+func (s *Service) reEnrollable(workerID string) (*models.WorkerNode, error) {
+	worker, ok := s.store.Find(workerID)
+	if !ok {
+		return nil, nil
+	}
+	valid, err := s.caService.HasValidCert(workerID)
+	if err != nil {
+		return nil, err
+	}
+	if valid || worker.Status == models.WorkerStatusRevoked {
+		return nil, ErrWorkerExists
+	}
+	return worker, nil
+}
+
+// RenewCert issues a new certificate to a worker that signed the request with
+// its current key.
+func (s *Service) RenewCert(workerID string, unixTime int64, signature []byte) (*CertBundle, error) {
+	if age := time.Since(time.Unix(unixTime, 0)); age > renewal.MaxSkew || age < -renewal.MaxSkew {
+		return nil, ca.ErrBadProof
+	}
 	if _, err := s.store.FindActive(workerID); err != nil {
 		return nil, ErrWorkerNotFound
+	}
+	if err := s.caService.VerifyWorkerSignature(workerID, renewal.Message(workerID, unixTime), signature); err != nil {
+		return nil, err
 	}
 	return s.issueCert(workerID)
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/codifystudios/tidefly/internal/plane/models"
+	"github.com/codifystudios/tidefly/internal/plane/platform/ca"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -72,7 +73,9 @@ func (h *Handler) register(_ context.Context, input *workerRegisterInput) (*regi
 
 type renewCertInput struct {
 	Body struct {
-		WorkerID string `json:"worker_id" required:"true"`
+		WorkerID  string `json:"worker_id"  required:"true"`
+		Time      int64  `json:"time"       required:"true" doc:"Unix time of the signature"`
+		Signature []byte `json:"signature"  required:"true" doc:"ML-DSA signature with the current key"`
 	}
 }
 
@@ -86,8 +89,11 @@ type renewCertOutput struct {
 }
 
 func (h *Handler) renewCert(_ context.Context, input *renewCertInput) (*renewCertOutput, error) {
-	bundle, err := h.svc.RenewCert(input.Body.WorkerID)
+	bundle, err := h.svc.RenewCert(input.Body.WorkerID, input.Body.Time, input.Body.Signature)
 	if err != nil {
+		if errors.Is(err, ca.ErrBadProof) {
+			return nil, huma.Error401Unauthorized("invalid signature")
+		}
 		if errors.Is(err, ErrWorkerNotFound) {
 			return nil, huma.Error404NotFound("worker not found")
 		}

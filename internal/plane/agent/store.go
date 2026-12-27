@@ -16,9 +16,20 @@ func NewStore(db *gorm.DB) *Store {
 	return &Store{db: db}
 }
 
-func (s *Store) ExistsByID(id string) bool {
+func (s *Store) Find(id string) (*models.WorkerNode, bool) {
 	var w models.WorkerNode
-	return s.db.Where("id = ?", id).First(&w).Error == nil
+	if err := s.db.Where("id = ?", id).First(&w).Error; err != nil {
+		return nil, false
+	}
+	return &w, true
+}
+
+// Save overwrites a worker that registers again.
+func (s *Store) Save(w *models.WorkerNode) error {
+	if err := s.db.Save(w).Error; err != nil {
+		return fmt.Errorf("save worker: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) Create(w *models.WorkerNode) error {

@@ -30,6 +30,15 @@ only through its compatible socket.
 docker logs -f tidefly-agent
 ```
 
+### Certificates
+
+The plane signs with ML-DSA-65, and plane and agent agree keys with X25519MLKEM768 only. Agent
+certificates are valid for 90 days; the agent renews its own 30 days before they expire.
+
+Upgrading from a release with an RSA CA replaces the CA at the first start and revokes every
+certificate. Upgrade the agents too, create a new token for each server and run the install command
+again on it. The server keeps its ID and its services.
+
 ## Cleanup
 
 The cleanup job is off by default. `JOBS_CLEANUP_STOPPED_CONTAINERS` and

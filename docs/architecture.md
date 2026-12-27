@@ -35,7 +35,7 @@ is created on startup by GORM.
 | Podman | own HTTP client | [podkit](https://github.com/codifystudios/podkit) |
 | Dashboard | SvelteKit | React, Refine, shadcn/ui |
 | Command line | plain arguments | Cobra |
-| Agent certificates | RSA | ML-DSA |
+| Deployments to workers | one container per service | stacks, healthchecks |
 
 The steps are in the [roadmap](../ROADMAP.md).
 

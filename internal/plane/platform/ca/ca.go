@@ -1,9 +1,8 @@
 package ca
 
 import (
+	stdcrypto "crypto"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -23,11 +22,9 @@ const (
 	certValidityDays = 90
 	renewBeforeDays  = 30
 
-	caSubject   = "Tidefly Internal CA"
-	caOrg       = "Tidefly"
-	certOrg     = "Tidefly"
-	keyBits     = 4096
-	certKeyBits = 2048
+	caSubject = "Tidefly Internal CA"
+	caOrg     = "Tidefly"
+	certOrg   = "Tidefly"
 )
 
 type Service struct {
@@ -43,32 +40,9 @@ func (s *Service) Init() error {
 	var count int64
 	s.db.Model(&models.CertificateAuthority{}).Count(&count)
 	if count > 0 {
-		return nil
+		return s.replaceClassicCA()
 	}
 	return s.createCA()
-}
-
-func (s *Service) GetTLSConfig() (*tls.Config, error) {
-	caCert, caKey, err := s.loadCA()
-	if err != nil {
-		return nil, fmt.Errorf("ca: load CA: %w", err)
-	}
-
-	certPool := x509.NewCertPool()
-	certPool.AddCert(caCert)
-
-	tlsCert := tls.Certificate{
-		Certificate: [][]byte{caCert.Raw},
-		PrivateKey:  caKey,
-		Leaf:        caCert,
-	}
-
-	return &tls.Config{
-		Certificates: []tls.Certificate{tlsCert},
-		ClientCAs:    certPool,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		MinVersion:   tls.VersionTLS13,
-	}, nil
 }
 
 func (s *Service) IssueWorkerCert(ownerID string) (*models.IssuedCertificate, string, string, error) {
@@ -173,9 +147,9 @@ func (s *Service) GetCACertPEM() (string, error) {
 }
 
 func (s *Service) createCA() error {
-	key, err := rsa.GenerateKey(rand.Reader, keyBits)
+	key, keyPEM, err := generateKey()
 	if err != nil {
-		return fmt.Errorf("ca: generate key: %w", err)
+		return err
 	}
 	serial, err := randomSerial()
 	if err != nil {
@@ -191,12 +165,11 @@ func (s *Service) createCA() error {
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 	}
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
 	if err != nil {
 		return fmt.Errorf("ca: create certificate: %w", err)
 	}
 	certPEM := pemEncodeCert(certDER)
-	keyPEM := pemEncodeKey(key)
 	encCert, err := crypto.EncryptString(s.encryptionKey, certPEM)
 	if err != nil {
 		return fmt.Errorf("ca: encrypt cert: %w", err)
@@ -226,9 +199,9 @@ func (s *Service) issueCert(
 	if err != nil {
 		return nil, "", "", err
 	}
-	key, err := rsa.GenerateKey(rand.Reader, certKeyBits)
+	key, keyPEM, err := generateKey()
 	if err != nil {
-		return nil, "", "", fmt.Errorf("ca: generate cert key: %w", err)
+		return nil, "", "", err
 	}
 	serial, err := randomSerial()
 	if err != nil {
@@ -240,17 +213,16 @@ func (s *Service) issueCert(
 		Subject:      pkix.Name{CommonName: commonName, Organization: []string{certOrg}},
 		NotBefore:    now,
 		NotAfter:     now.Add(certValidityDays * 24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
 		DNSNames:     dnsNames,
 		IPAddresses:  ipAddrs,
 	}
-	certDER, err := x509.CreateCertificate(rand.Reader, template, caCert, &key.PublicKey, caKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, caCert, key.Public(), caKey)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("ca: sign certificate: %w", err)
 	}
 	certPEM := pemEncodeCert(certDER)
-	keyPEM := pemEncodeKey(key)
 	encCert, err := crypto.EncryptString(s.encryptionKey, certPEM)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("ca: encrypt issued cert: %w", err)
@@ -275,7 +247,7 @@ func (s *Service) issueCert(
 	return issued, certPEM, keyPEM, nil
 }
 
-func (s *Service) loadCA() (*x509.Certificate, *rsa.PrivateKey, error) {
+func (s *Service) loadCA() (*x509.Certificate, stdcrypto.Signer, error) {
 	var record models.CertificateAuthority
 	if err := s.db.First(&record).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -306,10 +278,6 @@ func pemEncodeCert(der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-func pemEncodeKey(key *rsa.PrivateKey) string {
-	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
-}
-
 func parseCertPEM(pemStr string) (*x509.Certificate, error) {
 	block, _ := pem.Decode([]byte(pemStr))
 	if block == nil {
@@ -320,18 +288,6 @@ func parseCertPEM(pemStr string) (*x509.Certificate, error) {
 		return nil, fmt.Errorf("ca: parse certificate: %w", err)
 	}
 	return cert, nil
-}
-
-func parseKeyPEM(pemStr string) (*rsa.PrivateKey, error) {
-	block, _ := pem.Decode([]byte(pemStr))
-	if block == nil {
-		return nil, fmt.Errorf("ca: failed to decode key PEM")
-	}
-	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("ca: parse private key: %w", err)
-	}
-	return key, nil
 }
 
 func randomSerial() (*big.Int, error) {

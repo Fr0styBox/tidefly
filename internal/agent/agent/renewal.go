@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -13,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/codifystudios/tidefly/internal/renewal"
 )
 
 const renewBeforeDays = 30
@@ -59,7 +62,9 @@ func (a *Agent) checkAndRenew(ctx context.Context) {
 }
 
 type renewRequest struct {
-	WorkerID string `json:"worker_id"`
+	WorkerID  string `json:"worker_id"`
+	Time      int64  `json:"time"`
+	Signature []byte `json:"signature"`
 }
 
 type renewResponse struct {
@@ -70,30 +75,11 @@ type renewResponse struct {
 }
 
 func (a *Agent) renewCert(ctx context.Context) error {
-	// Load current cert + key for mTLS on the renewal request itself
-	tlsCert, err := tls.LoadX509KeyPair(a.cfg.Plane.CertFile, a.cfg.Plane.KeyFile)
+	proof, err := a.renewalProof(time.Now())
 	if err != nil {
-		return fmt.Errorf("load current cert: %w", err)
+		return err
 	}
-
-	caPEM, err := os.ReadFile(a.cfg.Plane.CAFile)
-	if err != nil {
-		return fmt.Errorf("read CA: %w", err)
-	}
-	pool := x509.NewCertPool()
-	pool.AppendCertsFromPEM(caPEM)
-
-	client := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				Certificates: []tls.Certificate{tlsCert},
-				RootCAs:      pool,
-				MinVersion:   tls.VersionTLS13,
-			},
-		},
-	}
-
-	body, _ := json.Marshal(renewRequest{WorkerID: a.id})
+	body, _ := json.Marshal(proof)
 	httpEndpoint := grpcToHTTP(a.cfg.Plane.Endpoint)
 	url := httpEndpoint + "/api/v1/agent/renew"
 
@@ -103,7 +89,7 @@ func (a *Agent) renewCert(ctx context.Context) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := client.Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("renewal request: %w", err)
 	}
@@ -132,6 +118,23 @@ func (a *Agent) renewCert(ctx context.Context) error {
 
 	slog.Info("agent: new cert written", "expires_at", renew.ExpiresAt)
 	return nil
+}
+
+// renewalProof signs the renewal request with the current key.
+func (a *Agent) renewalProof(now time.Time) (renewRequest, error) {
+	cert, err := tls.LoadX509KeyPair(a.cfg.Plane.CertFile, a.cfg.Plane.KeyFile)
+	if err != nil {
+		return renewRequest{}, fmt.Errorf("load current cert: %w", err)
+	}
+	signer, ok := cert.PrivateKey.(crypto.Signer)
+	if !ok {
+		return renewRequest{}, fmt.Errorf("key cannot sign")
+	}
+	signature, err := signer.Sign(nil, renewal.Message(a.id, now.Unix()), crypto.Hash(0))
+	if err != nil {
+		return renewRequest{}, fmt.Errorf("sign renewal: %w", err)
+	}
+	return renewRequest{WorkerID: a.id, Time: now.Unix(), Signature: signature}, nil
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {

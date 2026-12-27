@@ -18,8 +18,8 @@ func (h *Handler) RegisterRoutes(
 	// ── Public ────────────────────────────────────────────────────────────────
 	huma.Register(api, httpx.Op("agent-register", http.MethodPost, httpx.V1+"/agent/register", "Register a worker agent", "Agent"), h.register)
 
-	// ── mTLS authenticated ────────────────────────────────────────────────────
-	huma.Register(api, httpx.Op("agent-renew-cert", http.MethodPost, httpx.V1+"/agent/renew", "Renew worker mTLS certificate", "Agent", mw...), h.renewCert)
+	// Authenticated by a signature of the worker's current key.
+	huma.Register(api, httpx.Op("agent-renew-cert", http.MethodPost, httpx.V1+"/agent/renew", "Renew worker mTLS certificate", "Agent"), h.renewCert)
 
 	// ── Admin only ────────────────────────────────────────────────────────────
 	huma.Register(api, httpx.Op("agent-create-token", http.MethodPost, httpx.V1+"/agent/tokens", "Create a worker registration token", "Agent", adminMw...), h.createToken)

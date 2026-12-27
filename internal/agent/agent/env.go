@@ -17,17 +17,25 @@ func patchEnvAfterRegistration(envFile, agentID string) {
 		return
 	}
 
-	out := make([]string, 0, len(lines))
+	out := make([]string, 0, len(lines)+1)
+	hasID := false
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "PLANE_TOKEN="):
 			out = append(out, "PLANE_TOKEN=")
-		case strings.HasPrefix(trimmed, "AGENT_ID=") && strings.TrimPrefix(trimmed, "AGENT_ID=") == "":
+		case strings.HasPrefix(trimmed, "AGENT_ID=") && trimmed != "AGENT_ID=":
+			hasID = true
+			out = append(out, line)
+		case trimmed == "AGENT_ID=":
+			hasID = true
 			out = append(out, "AGENT_ID="+agentID)
 		default:
 			out = append(out, line)
 		}
+	}
+	if !hasID {
+		out = append(out, "AGENT_ID="+agentID)
 	}
 
 	if err := os.WriteFile(envFile, []byte(strings.Join(out, "\n")+"\n"), 0600); err != nil {
