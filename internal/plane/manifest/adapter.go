@@ -19,7 +19,7 @@ func ToContainerSpec(r *ResolvedManifest, networkName string, isPodman bool) run
 
 	volumes := make([]runtime.VolumeMount, 0, len(r.Container.Volumes))
 	for _, v := range r.Container.Volumes {
-		volumes = append(volumes, runtime.VolumeMount{Name: v.Name, Mount: v.MountPath})
+		volumes = append(volumes, runtime.VolumeMount{Name: v.Name, Mount: v.MountPath, ReadOnly: v.ReadOnly})
 	}
 
 	hc := toHealthcheck(r.Health, r.Expose.Port)
@@ -50,6 +50,7 @@ func ToContainerSpec(r *ResolvedManifest, networkName string, isPodman bool) run
 	return runtime.ContainerSpec{
 		Name:        r.Name,
 		Image:       image,
+		Args:        r.Container.Command,
 		Env:         env,
 		Ports:       nil,
 		Volumes:     volumes,

@@ -310,7 +310,11 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	}
 	var namedVolumes []namedVolume
 	for _, v := range spec.Volumes {
-		namedVolumes = append(namedVolumes, namedVolume{Name: v.Name, Dest: v.Mount})
+		var options []string
+		if v.ReadOnly {
+			options = []string{"ro"}
+		}
+		namedVolumes = append(namedVolumes, namedVolume{Name: v.Name, Dest: v.Mount, Options: options})
 	}
 
 	// Restart policy
@@ -323,6 +327,9 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	var cmd []string
 	if spec.Command != "" {
 		cmd = []string{"sh", "-c", spec.Command}
+	}
+	if len(spec.Args) > 0 {
+		cmd = spec.Args
 	}
 
 	// Healthcheck

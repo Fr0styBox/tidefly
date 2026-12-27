@@ -166,9 +166,10 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	for _, v := range spec.Volumes {
 		mounts = append(
 			mounts, dockermount.Mount{
-				Type:   dockermount.TypeVolume,
-				Source: v.Name,
-				Target: v.Mount,
+				Type:     dockermount.TypeVolume,
+				Source:   v.Name,
+				Target:   v.Mount,
+				ReadOnly: v.ReadOnly,
 			},
 		)
 	}
@@ -195,6 +196,9 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	var cmd []string
 	if spec.Command != "" {
 		cmd = []string{"sh", "-c", spec.Command}
+	}
+	if len(spec.Args) > 0 {
+		cmd = spec.Args
 	}
 
 	resp, err := d.client.ContainerCreate(

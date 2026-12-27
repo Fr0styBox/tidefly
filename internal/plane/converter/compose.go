@@ -2,35 +2,11 @@ package converter
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"gopkg.in/yaml.v3"
 )
-
-type composeFile struct {
-	Services map[string]composeService `yaml:"services"`
-}
-
-type composeService struct {
-	Image       string              `yaml:"image"`
-	Ports       []string            `yaml:"ports"`
-	Environment any                 `yaml:"environment"`
-	Volumes     []string            `yaml:"volumes"`
-	Restart     string              `yaml:"restart"`
-	DependsOn   any                 `yaml:"depends_on"`
-	Labels      map[string]string   `yaml:"labels"`
-	Command     string              `yaml:"command"`
-	Healthcheck *composeHealthcheck `yaml:"healthcheck"`
-}
-
-type composeHealthcheck struct {
-	Test     []string `yaml:"test"`
-	Interval string   `yaml:"interval"`
-	Timeout  string   `yaml:"timeout"`
-	Retries  int      `yaml:"retries"`
-}
 
 func convertCompose(input ConvertInput) (*Result, error) {
 	if input.ComposeYAML == "" {
@@ -57,12 +33,15 @@ func convertCompose(input ConvertInput) (*Result, error) {
 
 	for svcName, svc := range cf.Services {
 		if svc.Image == "" {
-			continue
+			return nil, fmt.Errorf("compose converter: service %q has no image; building from compose is not supported", svcName)
 		}
 
 		name := fmt.Sprintf("%s-%s", stackName, svcName)
 		env := parseComposeEnv(svc.Environment)
-		volumes := parseComposeVolumes(svc.Volumes, stackName)
+		volumes, err := parseComposeVolumes(svc.Volumes, stackName)
+		if err != nil {
+			return nil, fmt.Errorf("compose converter: service %q: %w", svcName, err)
+		}
 		dependsOn := parseComposeDependsOn(svc.DependsOn)
 
 		restart := svc.Restart
@@ -86,6 +65,7 @@ func convertCompose(input ConvertInput) (*Result, error) {
 					Image:   svc.Image,
 					Env:     env,
 					Volumes: volumes,
+					Command: svc.Command,
 				},
 				Scaling: &manifest.ScalingSpec{
 					Replicas: 1,
@@ -106,17 +86,15 @@ func convertCompose(input ConvertInput) (*Result, error) {
 
 		if svc.Healthcheck != nil && len(svc.Healthcheck.Test) > 0 {
 			m.Spec.Health = &manifest.HealthSpec{
-				Interval: svc.Healthcheck.Interval,
-				Timeout:  svc.Healthcheck.Timeout,
-				Retries:  svc.Healthcheck.Retries,
+				Test:        svc.Healthcheck.Test,
+				StartPeriod: svc.Healthcheck.StartPeriod,
+				Interval:    svc.Healthcheck.Interval,
+				Timeout:     svc.Healthcheck.Timeout,
+				Retries:     svc.Healthcheck.Retries,
 			}
 		}
 
 		manifests = append(manifests, m)
-	}
-
-	if len(manifests) == 0 {
-		return nil, fmt.Errorf("compose converter: no deployable services (all require a build step)")
 	}
 
 	return &Result{Manifests: manifests}, nil
@@ -153,20 +131,23 @@ func parseComposeEnv(raw any) []manifest.EnvVar {
 	return result
 }
 
-func parseComposeVolumes(volumes []string, stackName string) []manifest.VolumeSpec {
+// parseComposeVolumes maps named volumes into the stack. Host paths are refused.
+func parseComposeVolumes(volumes []composeVolume, stackName string) ([]manifest.VolumeSpec, error) {
 	var result []manifest.VolumeSpec
 	for _, v := range volumes {
-		parts := strings.SplitN(v, ":", 2)
-		if len(parts) != 2 {
+		if v.Source == "" {
 			continue
 		}
-		name, mountPath := parts[0], parts[1]
-		if !strings.HasPrefix(name, "/") {
-			name = fmt.Sprintf("%s_%s", stackName, name)
+		if strings.ContainsAny(v.Source[:1], "/.~$") {
+			return nil, fmt.Errorf("host path %q is not supported, use a named volume", v.Source)
 		}
-		result = append(result, manifest.VolumeSpec{Name: name, MountPath: mountPath})
+		result = append(result, manifest.VolumeSpec{
+			Name:      stackName + "_" + v.Source,
+			MountPath: v.Target,
+			ReadOnly:  v.ReadOnly,
+		})
 	}
-	return result
+	return result, nil
 }
 
 func parseComposeDependsOn(raw any) []string {
@@ -189,12 +170,10 @@ func parseComposeDependsOn(raw any) []string {
 	return result
 }
 
-func firstContainerPort(ports []string) int {
+func firstContainerPort(ports []composePort) int {
 	for _, p := range ports {
-		parts := strings.Split(p, ":")
-		containerPart := strings.SplitN(parts[len(parts)-1], "/", 2)[0]
-		if n, err := strconv.Atoi(containerPart); err == nil {
-			return n
+		if p > 0 {
+			return int(p)
 		}
 	}
 	return 0

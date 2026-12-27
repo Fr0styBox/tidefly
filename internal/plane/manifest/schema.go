@@ -43,6 +43,7 @@ type ServiceSpec struct {
 
 type ContainerSpec struct {
 	Image     string        `json:"image,omitempty"`
+	Command   []string      `json:"command,omitempty"`
 	Build     *BuildSpec    `json:"build,omitempty"`
 	Env       []EnvVar      `json:"env,omitempty"`
 	Volumes   []VolumeSpec  `json:"volumes,omitempty"`
@@ -90,6 +91,7 @@ type EnvVar struct {
 type VolumeSpec struct {
 	Name      string `json:"name"`
 	MountPath string `json:"mountPath"`
+	ReadOnly  bool   `json:"readOnly,omitempty"`
 }
 
 type ResourceSpec struct {

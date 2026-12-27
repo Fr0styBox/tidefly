@@ -1852,6 +1852,7 @@ type CmdDeploy struct {
 	Limits        *ResourceLimits        `protobuf:"bytes,7,opt,name=limits,proto3" json:"limits,omitempty"`
 	Volumes       []*VolumeMount         `protobuf:"bytes,8,rep,name=volumes,proto3" json:"volumes,omitempty"`
 	Network       string                 `protobuf:"bytes,9,opt,name=network,proto3" json:"network,omitempty"`
+	Command       []string               `protobuf:"bytes,10,rep,name=command,proto3" json:"command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1947,6 +1948,13 @@ func (x *CmdDeploy) GetNetwork() string {
 		return x.Network
 	}
 	return ""
+}
+
+func (x *CmdDeploy) GetCommand() []string {
+	if x != nil {
+		return x.Command
+	}
+	return nil
 }
 
 // CmdHeal restarts a service from scratch using the stored manifest.
@@ -2755,7 +2763,7 @@ const file_agent_proto_rawDesc = "" +
 	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12\x16\n" +
 	"\x06follow\x18\x02 \x01(\bR\x06follow\x12\x1d\n" +
 	"\n" +
-	"tail_lines\x18\x03 \x01(\x05R\ttailLines\"\x90\x03\n" +
+	"tail_lines\x18\x03 \x01(\x05R\ttailLines\"\xaa\x03\n" +
 	"\tCmdDeploy\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12!\n" +
@@ -2766,7 +2774,9 @@ const file_agent_proto_rawDesc = "" +
 	"\x06labels\x18\x06 \x03(\v2\x1f.agent.v1.CmdDeploy.LabelsEntryR\x06labels\x120\n" +
 	"\x06limits\x18\a \x01(\v2\x18.agent.v1.ResourceLimitsR\x06limits\x12/\n" +
 	"\avolumes\x18\b \x03(\v2\x15.agent.v1.VolumeMountR\avolumes\x12\x18\n" +
-	"\anetwork\x18\t \x01(\tR\anetwork\x1a9\n" +
+	"\anetwork\x18\t \x01(\tR\anetwork\x12\x18\n" +
+	"\acommand\x18\n" +
+	" \x03(\tR\acommand\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"q\n" +

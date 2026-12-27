@@ -196,6 +196,7 @@ message CmdDeploy {
   ResourceLimits limits = 7;
   repeated VolumeMount volumes = 8;
   string network = 9;
+  repeated string command = 10;
 }
 
 // CmdHeal restarts a service from scratch using the stored manifest.

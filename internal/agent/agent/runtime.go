@@ -248,6 +248,7 @@ func (r *RuntimeClient) Deploy(ctx context.Context, cmd *agentpb.CmdDeploy) (str
 		&container.Config{
 			Image:        cmd.Image,
 			Env:          cmd.Env,
+			Cmd:          cmd.Command,
 			Labels:       labels,
 			ExposedPorts: exposedPorts,
 		},
@@ -255,6 +256,7 @@ func (r *RuntimeClient) Deploy(ctx context.Context, cmd *agentpb.CmdDeploy) (str
 			PortBindings: portBindings,
 			NetworkMode:  container.NetworkMode(cmd.Network),
 			Resources:    resources,
+			Mounts:       volumeMounts(cmd.Volumes),
 		},
 		nil, nil, containerName,
 	)

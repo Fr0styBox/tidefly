@@ -30,8 +30,9 @@ func ToCmdDeploy(svc *models.Service, r *ResolvedManifest, hostPort int32) *agen
 	volumes := make([]*agentpb.VolumeMount, 0, len(r.Container.Volumes))
 	for _, v := range r.Container.Volumes {
 		volumes = append(volumes, &agentpb.VolumeMount{
-			Source: v.Name,
-			Target: v.MountPath,
+			Source:   v.Name,
+			Target:   v.MountPath,
+			ReadOnly: v.ReadOnly,
 		})
 	}
 
@@ -50,6 +51,7 @@ func ToCmdDeploy(svc *models.Service, r *ResolvedManifest, hostPort int32) *agen
 		ProjectId:   svc.ProjectID,
 		ServiceName: svc.Name,
 		Image:       r.Container.Image,
+		Command:     r.Container.Command,
 		Env:         env,
 		Ports:       ports,
 		Labels: map[string]string{

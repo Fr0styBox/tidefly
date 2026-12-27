@@ -63,7 +63,9 @@ type ContainerSpec struct {
 	Healthcheck *Healthcheck
 	Restart     string
 	Command     string
-	Network     string
+	// Args replaces the image's command without a shell. It wins over Command.
+	Args    []string
+	Network string
 }
 
 type PortBinding struct {
@@ -73,8 +75,9 @@ type PortBinding struct {
 }
 
 type VolumeMount struct {
-	Name  string // volume name
-	Mount string // container path
+	Name     string // volume name
+	Mount    string // container path
+	ReadOnly bool
 }
 
 type Healthcheck struct {

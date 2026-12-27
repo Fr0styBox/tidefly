@@ -82,6 +82,7 @@ type ResolvedBuild struct {
 }
 
 type ResolvedContainer struct {
+	Command   []string
 	Image     string
 	Env       []EnvVar
 	Volumes   []VolumeSpec
@@ -160,6 +161,7 @@ func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 
 	r.Container = ResolvedContainer{
 		Image:     image,
+		Command:   m.Spec.Container.Command,
 		Env:       m.Spec.Container.Env,
 		Volumes:   m.Spec.Container.Volumes,
 		Resources: m.Spec.Container.Resources,
