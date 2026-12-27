@@ -241,8 +241,8 @@ func (a *App) buildRouter() chi.Router {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	// Traefik HTTP Provider — kein Auth, nur intern erreichbar
-	r.Get("/api/v1/internal/traefik-config", a.traefikProvider.Handler())
+	// The Traefik HTTP provider has no token, so only direct private calls get it.
+	r.Get("/api/v1/internal/traefik-config", middleware2.DirectPrivate(a.traefikProvider.Handler()))
 
 	// Traefik ForwardAuth — validiert Bearer ODER Refresh-Cookie. Bei fehlender
 	// Browser-Session → Redirect auf die Tidefly-Login-Seite.

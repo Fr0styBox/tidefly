@@ -78,7 +78,7 @@ func (h *Handler) fetchNotifications(ctx context.Context, mu *sync.Mutex, out *[
 	mu.Unlock()
 }
 
-func (h *Handler) fetchContainers(ctx context.Context, isAdmin bool, allowed map[string]struct{}, mu *sync.Mutex, out *[]runtime.Container, setErr func(error)) {
+func (h *Handler) fetchContainers(ctx context.Context, isAdmin bool, scope access.Scope, mu *sync.Mutex, out *[]runtime.Container, setErr func(error)) {
 	cs, err := h.runtime.ListContainers(ctx, true)
 	if err != nil {
 		setErr(err)
@@ -89,7 +89,7 @@ func (h *Handler) fetchContainers(ctx context.Context, isAdmin bool, allowed map
 		if access.IsInternal(c.Labels) {
 			continue
 		}
-		if isAdmin || access.NetworkAllowed(c.Networks, allowed) {
+		if scope.Container(c.Labels, c.Networks) {
 			filtered = append(filtered, c)
 		}
 	}
@@ -98,7 +98,7 @@ func (h *Handler) fetchContainers(ctx context.Context, isAdmin bool, allowed map
 	mu.Unlock()
 }
 
-func (h *Handler) fetchImages(ctx context.Context, isAdmin bool, allowed map[string]struct{}, mu *sync.Mutex, out *[]runtime.Image, setErr func(error)) {
+func (h *Handler) fetchImages(ctx context.Context, isAdmin bool, scope access.Scope, mu *sync.Mutex, out *[]runtime.Image, setErr func(error)) {
 	cs, err := h.runtime.ListContainers(ctx, true)
 	if err != nil {
 		setErr(err)
@@ -109,7 +109,7 @@ func (h *Handler) fetchImages(ctx context.Context, isAdmin bool, allowed map[str
 		if access.IsInternal(c.Labels) {
 			continue
 		}
-		if (isAdmin || access.NetworkAllowed(c.Networks, allowed)) && c.Image != "" {
+		if (scope.Container(c.Labels, c.Networks)) && c.Image != "" {
 			allowedTags[c.Image] = struct{}{}
 		}
 	}
@@ -138,7 +138,7 @@ func (h *Handler) fetchImages(ctx context.Context, isAdmin bool, allowed map[str
 	mu.Unlock()
 }
 
-func (h *Handler) fetchNetworks(ctx context.Context, isAdmin bool, allowed map[string]struct{}, mu *sync.Mutex, out *[]overviewNetwork, setErr func(error)) {
+func (h *Handler) fetchNetworks(ctx context.Context, isAdmin bool, scope access.Scope, mu *sync.Mutex, out *[]overviewNetwork, setErr func(error)) {
 	nets, err := h.runtime.ListNetworks(ctx)
 	if err != nil {
 		setErr(err)
@@ -149,10 +149,8 @@ func (h *Handler) fetchNetworks(ctx context.Context, isAdmin bool, allowed map[s
 		if !access.IsManaged(n.Labels) || n.Name == access.NetworkProxy {
 			continue
 		}
-		if !isAdmin {
-			if _, ok := allowed[n.Name]; !ok {
-				continue
-			}
+		if !scope.Network(n.Name) {
+			continue
 		}
 		filtered = append(filtered, overviewNetwork{ID: n.ID, Name: n.Name, Labels: n.Labels})
 	}
@@ -161,7 +159,7 @@ func (h *Handler) fetchNetworks(ctx context.Context, isAdmin bool, allowed map[s
 	mu.Unlock()
 }
 
-func (h *Handler) fetchVolumes(ctx context.Context, isAdmin bool, allowed map[string]struct{}, mu *sync.Mutex, out *[]runtime.Volume, setErr func(error)) {
+func (h *Handler) fetchVolumes(ctx context.Context, isAdmin bool, scope access.Scope, mu *sync.Mutex, out *[]runtime.Volume, setErr func(error)) {
 	vols, err := h.runtime.ListVolumes(ctx)
 	if err != nil {
 		setErr(err)
@@ -188,7 +186,7 @@ func (h *Handler) fetchVolumes(ctx context.Context, isAdmin bool, allowed map[st
 	}
 	allowedVols := make(map[string]struct{})
 	for _, ct := range cs {
-		if access.IsInternal(ct.Labels) || !access.NetworkAllowed(ct.Networks, allowed) {
+		if access.IsInternal(ct.Labels) || !scope.Container(ct.Labels, ct.Networks) {
 			continue
 		}
 		details, err := h.runtime.GetContainer(ctx, ct.ID)
@@ -258,13 +256,9 @@ func (h *Handler) overview(ctx context.Context, _ *struct{}) (*overviewOutput, e
 		mu.Unlock()
 	}
 
-	var allowed map[string]struct{}
-	if !isAdmin {
-		var err error
-		allowed, err = access.NewStore(h.db).AllowedNetworks(claims.UserID)
-		if err != nil {
-			return nil, huma500("failed to load access data")
-		}
+	scope, err := access.NewStore(h.db).Scope(ctx)
+	if err != nil {
+		return nil, huma500("failed to load access data")
 	}
 
 	wg.Add(1)
@@ -279,16 +273,16 @@ func (h *Handler) overview(ctx context.Context, _ *struct{}) (*overviewOutput, e
 	}
 
 	wg.Add(1)
-	go func() { defer wg.Done(); h.fetchContainers(ctx, isAdmin, allowed, &mu, &containers, setErr) }()
+	go func() { defer wg.Done(); h.fetchContainers(ctx, isAdmin, scope, &mu, &containers, setErr) }()
 
 	wg.Add(1)
-	go func() { defer wg.Done(); h.fetchImages(ctx, isAdmin, allowed, &mu, &images, setErr) }()
+	go func() { defer wg.Done(); h.fetchImages(ctx, isAdmin, scope, &mu, &images, setErr) }()
 
 	wg.Add(1)
-	go func() { defer wg.Done(); h.fetchNetworks(ctx, isAdmin, allowed, &mu, &networks, setErr) }()
+	go func() { defer wg.Done(); h.fetchNetworks(ctx, isAdmin, scope, &mu, &networks, setErr) }()
 
 	wg.Add(1)
-	go func() { defer wg.Done(); h.fetchVolumes(ctx, isAdmin, allowed, &mu, &volumes, setErr) }()
+	go func() { defer wg.Done(); h.fetchVolumes(ctx, isAdmin, scope, &mu, &volumes, setErr) }()
 
 	if isAdmin {
 		wg.Add(1)

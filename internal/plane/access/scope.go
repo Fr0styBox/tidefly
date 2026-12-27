@@ -17,6 +17,7 @@ type Scope struct {
 	Admin    bool
 	projects map[string]bool
 	networks map[string]bool
+	services map[string]bool
 }
 
 // Scope returns the reach of the signed-in user. Without a user it is empty.
@@ -33,17 +34,32 @@ func (s *Store) Scope(ctx context.Context) (Scope, error) {
 		Where("user_id = ?", user.UserID).Pluck("project_id", &ids).Error; err != nil {
 		return Scope{}, fmt.Errorf("load memberships: %w", err)
 	}
+	return s.ScopeOf(ctx, ids...)
+}
+
+// ScopeOf returns the reach of the given projects.
+func (s *Store) ScopeOf(ctx context.Context, ids ...string) (Scope, error) {
 	var projects []models.Project
 	if len(ids) > 0 {
 		if err := s.db.WithContext(ctx).Where("id IN ?", ids).Find(&projects).Error; err != nil {
 			return Scope{}, fmt.Errorf("load projects: %w", err)
 		}
 	}
-	scope := Scope{projects: map[string]bool{}, networks: map[string]bool{}}
+	scope := Scope{projects: map[string]bool{}, networks: map[string]bool{}, services: map[string]bool{}}
 	for _, p := range projects {
 		scope.projects[p.ID] = true
 		if p.NetworkName != "" {
 			scope.networks[p.NetworkName] = true
+		}
+	}
+	if len(ids) > 0 {
+		var services []string
+		if err := s.db.WithContext(ctx).Model(&models.Service{}).
+			Where("project_id IN ?", ids).Pluck("id", &services).Error; err != nil {
+			return Scope{}, fmt.Errorf("load services: %w", err)
+		}
+		for _, id := range services {
+			scope.services[id] = true
 		}
 	}
 	return scope, nil
@@ -72,6 +88,10 @@ func (s Scope) Container(labels map[string]string, networks []string) bool {
 		if id := labels[key]; id != "" {
 			return s.projects[id]
 		}
+	}
+	// Deployments that set no project label are known by their service.
+	if id := labels[LabelServiceID]; id != "" {
+		return s.services[id]
 	}
 	return slices.ContainsFunc(networks, s.Network)
 }

@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,19 +47,42 @@ var public = []string{
 	"POST /webhooks/{id}",         // webhook signature
 }
 
-// foreign is a container of a project the caller does not belong to.
-type foreign struct{ runtime.Runtime }
+// fake is a runtime with one container carrying labels; any call it does not
+// implement fails the test by panicking.
+type fake struct {
+	runtime.Runtime
+	labels map[string]string
+}
 
-func (foreign) GetContainer(_ context.Context, id string) (*runtime.ContainerDetails, error) {
+func (f fake) GetContainer(_ context.Context, id string) (*runtime.ContainerDetails, error) {
 	d := &runtime.ContainerDetails{}
 	d.ID = id
-	d.Labels = map[string]string{"tidefly.project": uuid.NewString()}
+	d.Labels = f.labels
+	d.Name = "secret-name"
+	d.Ports = []runtime.Port{{HostPort: 5432}}
 	return d, nil
 }
 
-// server builds the plane's routes around a runtime that only knows a foreign
-// container; any other runtime call fails the test by panicking.
-func server(t *testing.T) (chi.Router, huma.API, *gorm.DB) {
+func (f fake) ListContainers(context.Context, bool) ([]runtime.Container, error) {
+	return []runtime.Container{{ID: "c1", Labels: f.labels}}, nil
+}
+
+func (f fake) ListAllContainers(ctx context.Context) ([]runtime.Container, error) {
+	return f.ListContainers(ctx, true)
+}
+
+func (fake) ListImages(context.Context) ([]runtime.Image, error)     { return nil, nil }
+func (fake) ListVolumes(context.Context) ([]runtime.Volume, error)   { return nil, nil }
+func (fake) ListNetworks(context.Context) ([]runtime.Network, error) { return nil, nil }
+func (fake) Type() runtime.RuntimeType                               { return runtime.RuntimeDocker }
+
+// foreign belongs to a project the caller is not in.
+func foreign() fake {
+	return fake{labels: map[string]string{"tidefly.project": uuid.NewString()}}
+}
+
+// server builds the plane's routes around rt.
+func server(t *testing.T, rt runtime.Runtime) (chi.Router, huma.API, *gorm.DB) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -78,7 +102,7 @@ func server(t *testing.T) (chi.Router, huma.API, *gorm.DB) {
 	r := chi.NewRouter()
 	api := humachi.New(r, huma.DefaultConfig("test", "1"))
 	api.UseMiddleware(middleware.InjectHumaContext())
-	bootstrap.Register(api, r, auth.NewJWTService(secret), auth.NewTokenStore(db), foreign{}, db, nil,
+	bootstrap.Register(api, r, auth.NewJWTService(secret), auth.NewTokenStore(db), rt, db, nil,
 		nil, nil, nil, nil, nil, nil, metrics.New(), nil, nil, eventbus.New(), nil, "")
 	return r, api, db
 }
@@ -86,10 +110,14 @@ func server(t *testing.T) (chi.Router, huma.API, *gorm.DB) {
 var param = regexp.MustCompile(`\{[^}]+\}`)
 
 func call(r http.Handler, method, path, token string) int {
+	return send(r, method, path, token, "{}")
+}
+
+func send(r http.Handler, method, path, token, body string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second) // ends open streams
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, method, param.ReplaceAllString(path, uuid.NewString()),
-		strings.NewReader("{}"))
+		strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -99,13 +127,17 @@ func call(r http.Handler, method, path, token string) int {
 	return rec.Code
 }
 
+func isPublic(method, route string) bool {
+	return slices.Contains(public, method+" "+route) || strings.HasPrefix(route, "/docs") ||
+		strings.HasPrefix(route, "/openapi") || strings.HasPrefix(route, "/schemas")
+}
+
 func TestEveryRouteNeedsAUser(t *testing.T) {
-	r, _, _ := server(t)
+	r, _, _ := server(t, foreign())
 	routes := 0
 	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		routes++
-		if slices.Contains(public, method+" "+route) || strings.HasPrefix(route, "/docs") ||
-			strings.HasPrefix(route, "/openapi") || strings.HasPrefix(route, "/schemas") {
+		if isPublic(method, route) {
 			return nil
 		}
 		if code := call(r, method, route, ""); code != http.StatusUnauthorized {
@@ -137,7 +169,7 @@ func member(t *testing.T, db *gorm.DB) string {
 }
 
 func TestForeignContainersAreHidden(t *testing.T) {
-	r, api, db := server(t)
+	r, api, db := server(t, foreign())
 	token := member(t, db)
 	checked := 0
 	for path, item := range api.OpenAPI().Paths {
@@ -149,7 +181,8 @@ func TestForeignContainersAreHidden(t *testing.T) {
 				continue
 			}
 			checked++
-			if code := call(r, method, path, token); code != http.StatusNotFound && code != http.StatusUnprocessableEntity {
+			body := `{"cpu_cores":0,"memory_mb":0,"memory_swap_mb":0,"max_retries":0}`
+			if code := send(r, method, path, token, body); code != http.StatusNotFound {
 				t.Errorf("%s %s: status = %d", method, path, code)
 			}
 		}
@@ -166,7 +199,7 @@ func TestForeignContainersAreHidden(t *testing.T) {
 }
 
 func TestMembersAreNotAdministrators(t *testing.T) {
-	r, _, db := server(t)
+	r, _, db := server(t, foreign())
 	token := member(t, db)
 	for _, route := range []string{
 		"GET /api/v1/events/stream",
@@ -185,7 +218,7 @@ func TestMembersAreNotAdministrators(t *testing.T) {
 		"GET /api/v1/admin/users",
 	} {
 		method, path, _ := strings.Cut(route, " ")
-		if code := call(r, method, path, token); code != http.StatusForbidden && code != http.StatusUnprocessableEntity {
+		if code := call(r, method, path, token); code != http.StatusForbidden {
 			t.Errorf("%s: status = %d, want 403", route, code)
 		}
 	}
@@ -197,11 +230,122 @@ func TestMembersAreNotAdministrators(t *testing.T) {
 }
 
 func TestSignUpIsClosedAfterTheFirstAccount(t *testing.T) {
-	_, _, db := server(t)
+	_, _, db := server(t, foreign())
 	member(t, db)
 	_, _, err := auth.NewAuthService(auth.NewStore(db), auth.NewJWTService(secret), auth.NewTokenStore(db)).
 		Register(context.Background(), auth.RegisterInput{Name: "x", Email: uuid.NewString() + "@example.com", Password: "long enough"})
-	if err == nil {
-		t.Fatal("a second account signed itself up")
+	if !errors.Is(err, auth.ErrRegistrationClosed) {
+		t.Fatalf("a second account signed itself up: %v", err)
+	}
+}
+
+// memberRoutes are the routes that do not turn a member without a project away.
+// Their handlers filter by membership or show nothing sensitive. A new route
+// fails TestMemberRoutesAreKnown until someone decides which side it is on.
+var memberRoutes = []string{
+	"GET /api/v1/agent/workers",
+	"GET /api/v1/auth/me",
+	"POST /api/v1/auth/change-password",
+	"POST /api/v1/auth/logout",
+	"POST /api/v1/auth/logout-all",
+	"GET /api/v1/containers",
+	"PATCH /api/v1/containers/{id}/resources", // rejected body
+	"GET /api/v1/dashboard/overview",
+	"GET /api/v1/git/integrations",
+	"POST /api/v1/git/integrations",
+	"PUT /api/v1/git/integrations/{id}/shares",
+	"GET /api/v1/images",
+	"GET /api/v1/images/{id}/containers",
+	"GET /api/v1/manifest",
+	"POST /api/v1/manifest/from-template",
+	"GET /api/v1/networks",
+	"GET /api/v1/networks/{id}",
+	"GET /api/v1/networks/{id}/containers",
+	"GET /api/v1/projects",
+	"POST /api/v1/projects/{pid}/webhooks",
+	"GET /api/v1/system/info",
+	"GET /api/v1/system/metrics",
+	"GET /api/v1/system/ports",
+	"GET /api/v1/system/version",
+	"GET /api/v1/templates",
+	"GET /api/v1/templates/{slug}",
+	"GET /api/v1/volumes",
+	"GET /api/v1/volumes/{id}/containers",
+	"GET /api/v1/ws",
+}
+
+func TestMemberRoutesAreKnown(t *testing.T) {
+	r, _, db := server(t, foreign())
+	token := member(t, db)
+	// turnedAway treats a panic as reached: the handler ran into the fake runtime.
+	turnedAway := func(method, route string) (away bool) {
+		defer func() { _ = recover() }()
+		code := call(r, method, route, token)
+		return code == http.StatusForbidden || code == http.StatusNotFound
+	}
+	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		key := method + " " + route
+		if isPublic(method, route) || slices.Contains(memberRoutes, key) {
+			return nil
+		}
+		if !turnedAway(method, route) {
+			t.Errorf("%s: a member gets through", key)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMembersReachTheirOwnContainers(t *testing.T) {
+	labels := map[string]string{}
+	r, _, db := server(t, fake{labels: labels})
+	token := member(t, db)
+	claims, err := auth.NewJWTService(secret).ValidateAccessToken(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := &models.Project{Name: uuid.NewString(), NetworkName: uuid.NewString()}
+	if err := db.Create(project).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.ProjectMember{UserID: claims.UserID, ProjectID: project.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	service := &models.Service{ID: uuid.New(), Name: uuid.NewString(), ProjectID: project.ID}
+	if err := db.Create(service).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for key, value := range map[string]string{
+		"tidefly.project":    project.ID,
+		"tidefly.project_id": project.ID, // set by the agent
+		"tidefly.service-id": service.ID.String(),
+	} {
+		clear(labels)
+		labels[key] = value
+		if code := call(r, "GET", "/api/v1/containers/{id}", token); code != http.StatusOK {
+			t.Errorf("%s: get = %d", key, code)
+		}
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/containers", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if !strings.Contains(rec.Body.String(), `"c1"`) {
+			t.Errorf("%s: list = %d %s", key, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestMembersSeePortsWithoutTheirHolders(t *testing.T) {
+	r, _, db := server(t, foreign())
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/system/ports", nil)
+	req.Header.Set("Authorization", "Bearer "+member(t, db))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, "5432") || strings.Contains(body, "secret-name") {
+		t.Errorf("ports = %d %s", rec.Code, body)
 	}
 }

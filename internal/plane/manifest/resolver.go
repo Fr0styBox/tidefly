@@ -134,6 +134,17 @@ type ResolvedMaintenance struct {
 	RestartCron string
 }
 
+// userLabels drops the tidefly labels: Tidefly decides access by them.
+func userLabels(labels map[string]string) map[string]string {
+	kept := make(map[string]string, len(labels))
+	for k, v := range labels {
+		if !strings.HasPrefix(k, "tidefly") {
+			kept[k] = v
+		}
+	}
+	return kept
+}
+
 func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 	if err := validate(m); err != nil {
 		return nil, err
@@ -143,10 +154,7 @@ func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 
 	r.Name = m.Metadata.Name
 	r.Namespace = or(m.Metadata.Namespace, defaults.Namespace)
-	r.Labels = m.Metadata.Labels
-	if r.Labels == nil {
-		r.Labels = map[string]string{}
-	}
+	r.Labels = userLabels(m.Metadata.Labels)
 	r.Labels["tidefly.service"] = r.Name
 
 	image := m.Spec.Container.Image

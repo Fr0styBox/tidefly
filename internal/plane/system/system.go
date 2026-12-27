@@ -6,6 +6,8 @@ import (
 	"sort"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/middleware"
+	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/platform/version"
 	"golang.org/x/sync/errgroup"
 )
@@ -103,6 +105,12 @@ func (h *Handler) usedPorts(ctx context.Context, _ *UsedPortsInput) (*UsedPortsO
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Port < entries[j].Port })
+	// Members need the taken ports, not who holds them.
+	if u := middleware.UserFromHumaCtx(ctx); u == nil || u.Role != string(models.RoleAdmin) {
+		for i := range entries {
+			entries[i].ContainerID, entries[i].ContainerName = "", ""
+		}
+	}
 	out := &UsedPortsOutput{}
 	out.Body.Ports = entries
 	return out, nil

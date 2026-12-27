@@ -360,6 +360,10 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 			return river.JobCancel(err)
 		}
 	}
+	if err := CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes); err != nil {
+		w.h.markFailed(&svc, err)
+		return river.JobCancel(err)
+	}
 
 	// Decide placement before doing any actual work — a worker deploy
 	// skips local network/volume/build setup entirely, those are the
