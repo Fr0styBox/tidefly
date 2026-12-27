@@ -149,13 +149,11 @@ func (a *App) startBackgroundServices(eg *errgroup.Group, ctx context.Context) {
 		a.log.Info("app", "container log watcher enabled")
 	}
 
-	if a.jobServer != nil {
-		eg.Go(func() error { return a.jobServer.Run(ctx) })
-		a.log.Info("app", fmt.Sprintf(
-			"background jobs enabled (cleanup: %s, healthcheck: %s)",
-			a.cfg.Jobs.CleanupCron, a.cfg.Jobs.HealthCheckCron,
-		))
-	}
+	eg.Go(func() error { return a.jobServer.Run(ctx) })
+	a.log.Info("app", fmt.Sprintf(
+		"background jobs enabled (cleanup: %s, healthcheck: %s)",
+		a.cfg.Jobs.CleanupCron, a.cfg.Jobs.HealthCheckCron,
+	))
 
 	eg.Go(func() error { return a.reconciler.Run(ctx) })
 	a.log.Info("app", "reconciler started (interval: 30s, worker-hosted services included)")

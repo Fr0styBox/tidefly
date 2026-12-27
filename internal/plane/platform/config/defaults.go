@@ -58,7 +58,6 @@ func setLogwatcherDefaults() {
 }
 
 func setJobsDefaults() {
-	viper.SetDefault("JOBS_ENABLED", true)
 	viper.SetDefault("JOBS_CLEANUP_CRON", "0 3 * * *")
 	viper.SetDefault("JOBS_CLEANUP_OLDER_THAN", "24h")
 	viper.SetDefault("JOBS_CLEANUP_STOPPED_CONTAINERS", false)

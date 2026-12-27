@@ -84,7 +84,6 @@ type LogWatcherConfig struct {
 }
 
 type JobsConfig struct {
-	Enabled                   bool
 	CleanupCron               string
 	CleanupOlderThan          time.Duration
 	CleanupStoppedContainers  bool

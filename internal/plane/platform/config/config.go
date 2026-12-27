@@ -101,7 +101,6 @@ func parse() *Config {
 			DedupWindow:   dedupWindow,
 		},
 		Jobs: JobsConfig{
-			Enabled:                   viper.GetBool("JOBS_ENABLED"),
 			CleanupCron:               viper.GetString("JOBS_CLEANUP_CRON"),
 			CleanupOlderThan:          cleanupOlderThan,
 			CleanupStoppedContainers:  viper.GetBool("JOBS_CLEANUP_STOPPED_CONTAINERS"),

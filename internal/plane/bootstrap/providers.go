@@ -177,10 +177,6 @@ func ProvideJobServer(
 	bus *eventbus.Bus,
 	gitSvc *git.Service,
 ) (*jobs.Server, error) {
-	if !cfg.Jobs.Enabled {
-		return nil, nil
-	}
-
 	ctx := context.Background()
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
