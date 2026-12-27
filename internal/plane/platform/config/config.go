@@ -9,6 +9,9 @@ import (
 	"github.com/spf13/viper"
 )
 
+// minSecretLen is the shortest signing secret Load accepts.
+const minSecretLen = 32
+
 func Load() (*Config, error) {
 	viper.AutomaticEnv()
 	setAppDefaults()
@@ -136,8 +139,8 @@ func (c *Config) Validate() error {
 	if c.Database.URL == "" {
 		errs = append(errs, "DATABASE_URL is required")
 	}
-	if c.Auth.JWTSecret == "" {
-		errs = append(errs, "JWT_SECRET is required")
+	if len(c.Auth.JWTSecret) < minSecretLen {
+		errs = append(errs, fmt.Sprintf("JWT_SECRET must be at least %d bytes", minSecretLen))
 	}
 	if c.Runtime.SocketPath == "" {
 		errs = append(errs, "DOCKER_SOCK (or RUNTIME_SOCKET / PODMAN_SOCKET) is required")
