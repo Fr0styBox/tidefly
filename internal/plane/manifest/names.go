@@ -32,6 +32,11 @@ func CheckName(ctx context.Context, db *gorm.DB, rt runtime.Runtime, svc *models
 	if strings.HasPrefix(name, "tidefly_") || (public && slices.Contains(infraHosts, name)) {
 		return fmt.Errorf("%w: %q is reserved", ErrNameRefused, svc.Name)
 	}
+	if public {
+		if err := freeOfKeys(ctx, db, svc); err != nil {
+			return err
+		}
+	}
 	return Free(ctx, db, rt, svc, svc.Name)
 }
 

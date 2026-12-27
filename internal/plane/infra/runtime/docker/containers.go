@@ -239,11 +239,15 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		return fmt.Errorf("docker create container %q: %w", spec.Name, err)
 	}
 
-	for _, l := range []*runtime.NetworkLink{spec.Link, spec.Expose} {
-		if l == nil {
-			continue
+	// A name that several networks know is looked up in the one with the highest
+	// priority first (Docker 28). The stack comes before project and proxy.
+	if spec.Link != nil {
+		if err := d.join(ctx, resp.ID, spec.Link, 1); err != nil {
+			return err
 		}
-		if err := d.join(ctx, resp.ID, l); err != nil {
+	}
+	if spec.Expose != nil {
+		if err := d.join(ctx, resp.ID, spec.Expose, 0); err != nil {
 			return err
 		}
 	}

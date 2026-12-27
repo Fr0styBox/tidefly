@@ -465,7 +465,11 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 		}
 		if raw.Spec.Expose.Domain != p.Domain {
 			// An exposed service joins the proxy network, where some names are reserved.
-			if err := manifest.CheckName(ctx, w.h.db, w.h.rt, &svc, true); err != nil {
+			err := manifest.CheckName(ctx, w.h.db, w.h.rt, &svc, true)
+			if err == nil {
+				err = manifest.CheckKeys(ctx, w.h.db, raw.Spec.Link, true)
+			}
+			if err != nil {
 				w.h.markFailed(&svc, err)
 				return cancelRefusal(err)
 			}

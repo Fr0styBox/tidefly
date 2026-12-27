@@ -98,6 +98,10 @@ func (w *DeployWorker) deploy(
 		w.h.markFailed(svc, err)
 		return cancelRefusal(err)
 	}
+	if err := manifest.CheckKeys(ctx, w.h.db, resolved.Link, public); err != nil {
+		w.h.markFailed(svc, err)
+		return cancelRefusal(err)
+	}
 	if err := manifest.ClaimDomain(ctx, w.h.db, svc.ID, raw.Spec.Expose.Host()); err != nil {
 		w.h.markFailed(svc, err)
 		return cancelRefusal(err)

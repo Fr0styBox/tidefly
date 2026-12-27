@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -44,6 +45,15 @@ func StackServices(
 			ids[i] = uuid.NewSHA1(svc.ID, []byte(m.Metadata.Name))
 		}
 		if err := checkStackService(ctx, db, rt, svc.ProjectID, ids[i], m); err != nil {
+			return nil, cancelRefusal(err)
+		}
+	}
+	// One exposed service puts the stack on the proxy network.
+	public := svc.ProjectID == "" || slices.ContainsFunc(manifests, func(m *manifest.ServiceManifest) bool {
+		return m.Spec.Expose != nil
+	})
+	for _, m := range manifests {
+		if err := manifest.CheckKeys(ctx, db, m.Spec.Link, public); err != nil {
 			return nil, cancelRefusal(err)
 		}
 	}

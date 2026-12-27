@@ -140,3 +140,15 @@ Upgrading from a version that shared the cookie with the whole base domain:
   dashboard answers 404.
 - If others could run exposed services on this installation, check the list of administrators and
   change their passwords.
+
+## Compose stacks with exposed services
+
+The services of a stack find each other by their Compose names, such as `db`. A stack with an exposed
+service also sits on the proxy network, so:
+
+- A public service (exposed, or outside a project) and a Compose name in such a stack cannot be the
+  same. Tidefly refuses whichever comes second.
+- The stack's own network is asked first. This needs Docker 28 or newer and applies once the
+  containers are recreated, so restart exposed stacks after upgrading. Podman has no such priority.
+- Pairs that already exist are not undone. Look for public services named like a Compose service and
+  rename them.
