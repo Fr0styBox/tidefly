@@ -216,8 +216,6 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 	if svc.ManifestJSON == "" {
 		return fmt.Errorf("no manifest stored")
 	}
-	h.removeContainers(ctx, svc.ID)
-
 	var raw manifest.ServiceManifest
 	if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
 		return fmt.Errorf("unmarshal manifest: %w", err)
@@ -226,14 +224,28 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 	if err != nil {
 		return fmt.Errorf("resolve: %w", err)
 	}
-	_ = h.ensureNetwork(ctx, proxyNetwork)
+	primaryNet, err := h.primaryNetwork(ctx, svc.ProjectID)
+	if err != nil {
+		return err
+	}
+	h.removeContainers(ctx, svc.ID)
 
 	isPodman := h.rt.Type() == runtime.RuntimePodman
-	spec := manifest.ToContainerSpec(resolved, proxyNetwork, isPodman)
+	spec := manifest.ToContainerSpec(resolved, primaryNet, isPodman)
 	spec.Labels["tidefly.service-id"] = svc.ID.String()
+	spec.Labels["tidefly.service"] = svc.Name
+	spec.Labels["tidefly.project"] = svc.ProjectID
 
 	time.Sleep(2 * time.Second)
-	return h.rt.CreateContainer(ctx, spec)
+	if err := h.rt.CreateContainer(ctx, spec); err != nil {
+		return err
+	}
+	if raw.Spec.Expose != nil && primaryNet != proxyNetwork {
+		if err := h.rt.ConnectNetwork(ctx, svc.Name, proxyNetwork); err != nil {
+			h.log.Warnw("jobs", "failed to connect to proxy network", "service", svc.Name, "error", err)
+		}
+	}
+	return nil
 }
 
 func (h *ServiceWorkers) buildImage(ctx context.Context, result *converter.Result) error {

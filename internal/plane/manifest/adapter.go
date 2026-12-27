@@ -69,6 +69,10 @@ func toHealthcheck(h ResolvedHealth, port int) *runtime.Healthcheck {
 
 	var test []string
 
+	if h.FromImage {
+		return nil
+	}
+
 	switch {
 	case len(h.Test) > 0:
 		// Raw Docker healthcheck command — use as-is

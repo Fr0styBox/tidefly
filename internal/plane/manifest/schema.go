@@ -126,6 +126,9 @@ type HealthSpec struct {
 	// TCP performs a TCP connection check on the exposed port.
 	TCP bool `json:"tcp,omitempty"`
 
+	// FromImage keeps the healthcheck of the image instead of adding one.
+	FromImage bool `json:"fromImage,omitempty"`
+
 	Interval     string `json:"interval,omitempty"`
 	Timeout      string `json:"timeout,omitempty"`
 	Retries      int    `json:"retries,omitempty"`

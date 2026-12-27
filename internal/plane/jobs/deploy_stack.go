@@ -9,37 +9,68 @@ import (
 	"github.com/riverqueue/river"
 	"gorm.io/gorm"
 
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 )
 
 // StackServices returns one service per manifest. The first is svc; the others
 // get IDs derived from it, so a retried job finds them again.
+//
+// A stack is checked as a whole before anything is written. Each service gets its
+// manifest right away: the reconciler deletes services that have none, and can
+// restart a failed one that does.
 func StackServices(
-	ctx context.Context, db *gorm.DB, svc models.Service, manifests []*manifest.ServiceManifest,
+	ctx context.Context, db *gorm.DB, rt runtime.Runtime, svc models.Service, manifests []*manifest.ServiceManifest,
 ) ([]models.Service, error) {
-	services := []models.Service{svc}
-	for _, m := range manifests[1:] {
-		name := m.Metadata.Name
-		id := uuid.NewSHA1(svc.ID, []byte(name))
-		var taken int64
-		if err := db.WithContext(ctx).Model(&models.Service{}).
-			Where("name = ? AND id <> ?", name, id).Count(&taken).Error; err != nil {
-			return nil, fmt.Errorf("check name: %w", err)
-		}
-		if taken > 0 {
-			return nil, river.JobCancel(fmt.Errorf("a service named %q already exists", name))
-		}
-		next := models.Service{ID: id}
-		if err := db.WithContext(ctx).Attrs(models.Service{
-			Name: name, ProjectID: svc.ProjectID, ManifestService: true,
-			Status: models.ServiceStatusDeploying,
-		}).FirstOrCreate(&next, "id = ?", id).Error; err != nil {
-			return nil, fmt.Errorf("create service %q: %w", name, err)
-		}
-		services = append(services, next)
+	if len(manifests) == 1 {
+		return []models.Service{svc}, nil
 	}
-	return services, nil
+	ids := make([]uuid.UUID, len(manifests))
+	for i, m := range manifests {
+		if ids[i] = svc.ID; i > 0 {
+			ids[i] = uuid.NewSHA1(svc.ID, []byte(m.Metadata.Name))
+		}
+		if err := checkStackService(ctx, db, rt, svc.ProjectID, ids[i], m); err != nil {
+			return nil, river.JobCancel(err)
+		}
+	}
+	services := make([]models.Service, len(manifests))
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for i, m := range manifests {
+			raw, err := json.Marshal(m)
+			if err != nil {
+				return err
+			}
+			services[i] = models.Service{ID: ids[i]}
+			if err := tx.Attrs(models.Service{
+				ProjectID: svc.ProjectID, ManifestService: true, Status: models.ServiceStatusDeploying,
+			}).Assign(models.Service{Name: m.Metadata.Name, ManifestJSON: string(raw)}).
+				FirstOrCreate(&services[i], "id = ?", ids[i]).Error; err != nil {
+				return fmt.Errorf("save service %q: %w", m.Metadata.Name, err)
+			}
+		}
+		return nil
+	})
+	return services, err
+}
+
+func checkStackService(
+	ctx context.Context, db *gorm.DB, rt runtime.Runtime, projectID string, id uuid.UUID, m *manifest.ServiceManifest,
+) error {
+	resolved, err := manifest.Resolve(m)
+	if err != nil {
+		return err
+	}
+	var taken int64
+	if err := db.WithContext(ctx).Model(&models.Service{}).
+		Where("name = ? AND id <> ?", resolved.Name, id).Count(&taken).Error; err != nil {
+		return fmt.Errorf("check name: %w", err)
+	}
+	if taken > 0 {
+		return fmt.Errorf("a service named %q already exists", resolved.Name)
+	}
+	return CheckVolumes(ctx, db, rt, projectID, resolved.Container.Volumes)
 }
 
 // removeStackNetwork drops the network of a stack. The runtime refuses while

@@ -3,6 +3,7 @@ package converter
 import (
 	"maps"
 	"slices"
+	"strings"
 )
 
 var webPorts = []composePort{80, 443, 8080, 3000}
@@ -29,4 +30,16 @@ func webService(services map[string]composeService) string {
 // stackNetwork is the network the services of one stack find each other on.
 func stackNetwork(projectID, stack string) string {
 	return "tidefly_stack_" + projectID[:min(8, len(projectID))] + "_" + stack
+}
+
+// restartPolicy maps a Compose restart value to the manifest's.
+func restartPolicy(compose string) string {
+	switch policy, _, _ := strings.Cut(compose, ":"); policy {
+	case "no":
+		return "never"
+	case "on-failure":
+		return "on-failure"
+	default:
+		return "always"
+	}
 }

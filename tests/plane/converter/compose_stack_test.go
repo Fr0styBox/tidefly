@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/codifystudios/tidefly/internal/plane/converter"
+	"github.com/codifystudios/tidefly/internal/plane/manifest"
 )
 
 const stack = `services:
@@ -46,5 +47,26 @@ func TestUserManifestsCannotLink(t *testing.T) {
 	}
 	if link := result.Manifests[0].Spec.Link; link != nil {
 		t.Errorf("link = %+v", link)
+	}
+}
+
+func TestComposeSingleService(t *testing.T) {
+	result, err := converter.New().Convert(context.Background(), converter.ConvertInput{
+		Type: converter.SourceCompose, Name: "one",
+		ComposeYAML: `services: {job: {image: alpine, restart: "no"}}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := result.Manifests[0]
+	resolved, err := manifest.Resolve(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Spec.Link != nil {
+		t.Error("a single service is linked, so it cannot run on a worker")
+	}
+	if spec := manifest.ToContainerSpec(resolved, "n", false); spec.Healthcheck != nil || spec.Restart != "no" {
+		t.Errorf("healthcheck = %+v, restart = %q", spec.Healthcheck, spec.Restart)
 	}
 }

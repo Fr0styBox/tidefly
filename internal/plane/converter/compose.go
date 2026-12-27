@@ -54,10 +54,7 @@ func convertCompose(input ConvertInput) (*Result, error) {
 		}
 		dependsOn := parseComposeDependsOn(svc.DependsOn)
 
-		restart := svc.Restart
-		if restart == "" || restart == "unless-stopped" || restart == "on-failure" {
-			restart = "always"
-		}
+		restart := restartPolicy(svc.Restart)
 
 		m := &manifest.ServiceManifest{
 			APIVersion: apiVersion,
@@ -83,8 +80,11 @@ func convertCompose(input ConvertInput) (*Result, error) {
 					Strategy: "rolling",
 				},
 				DependsOn: dependsOn,
-				Link:      &runtime.NetworkLink{Network: stackNetwork(input.ProjectID, stackName), Alias: svcName},
 			},
+		}
+
+		if len(cf.Services) > 1 {
+			m.Spec.Link = &runtime.NetworkLink{Network: stackNetwork(input.ProjectID, stackName), Alias: svcName}
 		}
 
 		if input.Expose && len(svc.Ports) > 0 && (web == "" || web == svcName) {
@@ -103,6 +103,9 @@ func convertCompose(input ConvertInput) (*Result, error) {
 				Timeout:     svc.Healthcheck.Timeout,
 				Retries:     svc.Healthcheck.Retries,
 			}
+		} else {
+			// A guessed port check would call most services unhealthy.
+			m.Spec.Health = &manifest.HealthSpec{FromImage: true}
 		}
 
 		manifests = append(manifests, m)

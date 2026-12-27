@@ -100,6 +100,7 @@ type ResolvedExpose struct {
 }
 
 type ResolvedHealth struct {
+	FromImage bool
 	// Test is a raw Docker healthcheck command — takes priority over HTTP/TCP.
 	Test         []string
 	HTTP         string
@@ -201,6 +202,7 @@ func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 		health.Test = m.Spec.Health.Test
 		health.HTTP = m.Spec.Health.HTTP
 		health.TCP = m.Spec.Health.TCP
+		health.FromImage = m.Spec.Health.FromImage
 		health.Interval = or(m.Spec.Health.Interval, defaults.Interval)
 		health.Timeout = or(m.Spec.Health.Timeout, defaults.Timeout)
 		// StartPeriod is an alias for StartupGrace (Docker Compose compat)
@@ -211,7 +213,7 @@ func Resolve(m *ServiceManifest) (*ResolvedManifest, error) {
 		}
 	}
 	// Only fall back to TCP if no explicit test or HTTP is set
-	if len(health.Test) == 0 && health.HTTP == "" {
+	if len(health.Test) == 0 && health.HTTP == "" && !health.FromImage {
 		health.TCP = true
 	}
 	r.Health = health

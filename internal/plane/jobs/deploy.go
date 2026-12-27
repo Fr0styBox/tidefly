@@ -60,7 +60,7 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 		w.h.markFailed(&svc, err)
 		return fmt.Errorf("convert: %w", err)
 	}
-	services, err := StackServices(ctx, w.h.db, svc, result.Manifests)
+	services, err := StackServices(ctx, w.h.db, w.h.rt, svc, result.Manifests)
 	if err != nil {
 		w.h.markFailed(&svc, err)
 		return err
