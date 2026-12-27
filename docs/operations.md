@@ -111,7 +111,7 @@ exited, the service shows as stopped, whether it succeeded or not; redeploy it t
 A service name is also its container name and its DNS name, so it is unique across projects, first
 come, first served, ignoring case. Deploying never replaces a container of another service or one
 Tidefly did not create. Names starting with `tidefly_` are reserved, and for services that are exposed
-or outside a project also `backend`, `crowdsec`, `postgres`, `redis`, `traefik` and `ui`.
+or outside a project also `backend`, `crowdsec`, `postgres`, `traefik` and `ui`.
 
 Installations made before this change connect to the database as `postgres`. Changing that host to
 `tidefly_postgres` in `.env` is safer.
