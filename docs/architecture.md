@@ -35,7 +35,6 @@ is created on startup by GORM.
 | Podman | own HTTP client | [podkit](https://github.com/codifystudios/podkit) |
 | Dashboard | SvelteKit | React, Refine, shadcn/ui |
 | Command line | plain arguments | Cobra |
-| Deployments to workers | one container per service | stacks, healthchecks |
 
 The steps are in the [roadmap](../ROADMAP.md).
 
