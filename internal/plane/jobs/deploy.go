@@ -61,6 +61,9 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 	})
 	if err != nil {
 		w.h.markFailed(&svc, err)
+		if errors.Is(err, manifest.ErrInvalidManifest) {
+			return river.JobCancel(err)
+		}
 		return fmt.Errorf("convert: %w", err)
 	}
 	order, err := manifest.Order(result.Manifests)
@@ -243,7 +246,11 @@ func (w *DeployWorker) awaitDependencies(
 ) error {
 	for {
 		wait, err := manifest.CheckDependencies(ctx, w.h.db, w.h.rt, projectID, deps)
-		if err == nil || !wait || time.Now().After(deadline) {
+		if err == nil || !wait {
+			return err
+		}
+		if time.Now().After(deadline) {
+			_, err = manifest.CheckDependencies(ctx, w.h.db, w.h.rt, projectID, manifest.Required(deps))
 			return err
 		}
 		select {

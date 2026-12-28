@@ -59,7 +59,7 @@ func Normalize(data []byte) (string, error) {
 		if s.Spec.Link != nil {
 			return "", fmt.Errorf("%w: unknown field %q", ErrInvalidManifest, "link")
 		}
-		if err := checkResources(s.Spec.Container.Resources); err != nil {
+		if err := CheckResources(s.Spec.Container.Resources); err != nil {
 			return "", err
 		}
 	}

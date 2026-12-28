@@ -73,25 +73,36 @@ func parseCPUShares(s string) (float64, bool) {
 	return n, true
 }
 
-// localResources is what the runtime of the plane enforces.
+// localResources is what the runtime of the plane enforces. Manifests from before
+// the limits applied may hold values no container can be created with; those
+// are left out, so that healing never fails on them.
 func localResources(r *ResourceSpec) (out runtime.Resources) {
 	if r == nil {
 		return out
 	}
-	out.Memory, _ = parseMemoryBytes(r.MemoryLimit)
-	out.CPUs, _ = parseCPUShares(r.CPULimit)
-	out.MemoryReservation, _ = parseMemoryBytes(r.Memory)
-	if cores, ok := parseCPUShares(r.CPU); ok {
-		out.CPUShares = int64(cores * 1024)
+	if n, ok := parseMemoryBytes(r.MemoryLimit); ok && n >= minMemory {
+		out.Memory = n
+	}
+	if n, ok := parseMemoryBytes(r.Memory); ok && n >= minMemory && (out.Memory == 0 || n <= out.Memory) {
+		out.MemoryReservation = n
+	}
+	if n, ok := parseCPUShares(r.CPULimit); ok && n >= minCPU {
+		out.CPUs = n
+	}
+	if n, ok := parseCPUShares(r.CPU); ok && n >= minCPU {
+		out.CPUShares = int64(n * 1024)
 	}
 	return out
 }
 
-// minMemory is the least the runtimes accept.
-const minMemory = 6 * 1024 * 1024
+// The least the runtimes accept.
+const (
+	minMemory = 6 * 1024 * 1024
+	minCPU    = 0.01
+)
 
-// checkResources refuses what a container could not be created with.
-func checkResources(r *ResourceSpec) error {
+// CheckResources refuses what a container could not be created with.
+func CheckResources(r *ResourceSpec) error {
 	if r == nil {
 		return nil
 	}
@@ -102,8 +113,8 @@ func checkResources(r *ResourceSpec) error {
 	}{
 		{"memory", r.Memory, memoryQuantity, minMemory},
 		{"memoryLimit", r.MemoryLimit, memoryQuantity, minMemory},
-		{"cpu", r.CPU, parseCPUShares, 0.01},
-		{"cpuLimit", r.CPULimit, parseCPUShares, 0.01},
+		{"cpu", r.CPU, parseCPUShares, minCPU},
+		{"cpuLimit", r.CPULimit, parseCPUShares, minCPU},
 	} {
 		if q.value == "" {
 			continue
@@ -112,8 +123,8 @@ func checkResources(r *ResourceSpec) error {
 			return fmt.Errorf("%w: resources.%s %q is not a usable quantity", ErrInvalidManifest, q.name, q.value)
 		}
 	}
-	local := localResources(r)
-	if local.Memory > 0 && local.MemoryReservation > local.Memory {
+	request, _ := parseMemoryBytes(r.Memory)
+	if limit, ok := parseMemoryBytes(r.MemoryLimit); ok && request > limit {
 		return fmt.Errorf("%w: resources.memory is above memoryLimit", ErrInvalidManifest)
 	}
 	return nil

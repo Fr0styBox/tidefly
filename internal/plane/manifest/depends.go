@@ -123,6 +123,11 @@ func Order(manifests []*ServiceManifest) ([]int, error) {
 	return order, nil
 }
 
+// Required are the dependencies a service cannot start without.
+func Required(deps []Dependency) []Dependency {
+	return slices.DeleteFunc(slices.Clone(deps), func(d Dependency) bool { return d.Optional })
+}
+
 // CheckDependencies returns nil when the dependencies let a service start.
 // wait tells whether the answer may change by itself soon.
 func CheckDependencies(

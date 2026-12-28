@@ -217,6 +217,11 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		cmd = spec.Args
 	}
 
+	cpus, shares, err := d.fitCPUs(ctx, spec.Resources)
+	if err != nil {
+		return err
+	}
+
 	resp, err := d.client.ContainerCreate(
 		ctx,
 		&container.Config{
@@ -231,8 +236,8 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 			Resources: container.Resources{
 				Memory:            spec.Resources.Memory,
 				MemoryReservation: spec.Resources.MemoryReservation,
-				NanoCPUs:          int64(spec.Resources.CPUs * 1e9),
-				CPUShares:         spec.Resources.CPUShares,
+				NanoCPUs:          int64(cpus * 1e9),
+				CPUShares:         shares,
 			},
 			PortBindings:  portBindings,
 			Mounts:        mounts,

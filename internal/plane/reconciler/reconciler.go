@@ -185,7 +185,7 @@ func (r *Reconciler) reconcileOne(ctx context.Context, svc *models.Service, bySe
 	if delta.Action == ActionNoop {
 		return
 	}
-	if r.leftDown(ctx, svc, delta, manifest.Up(actual, svc.Name)) {
+	if r.leftDown(ctx, svc, delta, manifest.Up(actual, svc.Name), actual) {
 		return
 	}
 	if len(actual) == 0 && r.heldBack(ctx, svc, resolved.DependsOn) {
@@ -228,7 +228,7 @@ func (r *Reconciler) reconcileOneRemote(ctx context.Context, workerID string, sv
 	if delta.Action == ActionNoop {
 		return
 	}
-	if r.leftDown(ctx, svc, delta, countRunningRemote(actual)) {
+	if r.leftDown(ctx, svc, delta, countRunningRemote(actual), nil) {
 		return
 	}
 

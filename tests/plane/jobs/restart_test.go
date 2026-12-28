@@ -36,7 +36,7 @@ func TestServicesThatNeverRestartAreLeftDown(t *testing.T) {
 		if c.container != "" {
 			list = []runtime.Container{{Status: c.container, Labels: map[string]string{"tidefly.service": name}}}
 		}
-		down, err := manifest.LeftDown(context.Background(), db, &svc, manifest.Up(list, name))
+		down, err := manifest.LeftDown(context.Background(), db, &svc, manifest.Up(list, name), false)
 		if err != nil {
 			t.Fatal(err)
 		}

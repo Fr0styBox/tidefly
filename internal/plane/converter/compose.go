@@ -99,6 +99,10 @@ func convertCompose(input ConvertInput) (*Result, error) {
 			}
 		}
 
+		if err := manifest.CheckResources(m.Spec.Container.Resources); err != nil {
+			return nil, fmt.Errorf("compose converter: service %q: %w", svcName, err)
+		}
+
 		if svc.Healthcheck != nil && len(svc.Healthcheck.Test) > 0 {
 			m.Spec.Health = &manifest.HealthSpec{
 				Test:        svc.Healthcheck.Test,

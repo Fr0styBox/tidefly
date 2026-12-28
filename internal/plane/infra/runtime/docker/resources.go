@@ -128,3 +128,16 @@ func (d *Runtime) GetResources(ctx context.Context, containerID string) (*runtim
 
 	return cfg, nil
 }
+
+// fitCPUs lowers CPU bounds to what the host has; Docker refuses to create a
+// container that asks for more.
+func (d *Runtime) fitCPUs(ctx context.Context, r runtime.Resources) (cpus float64, shares int64, err error) {
+	if r.CPUs == 0 && r.CPUShares == 0 {
+		return 0, 0, nil
+	}
+	info, err := d.client.Info(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("docker info: %w", err)
+	}
+	return min(r.CPUs, float64(info.NCPU)), min(r.CPUShares, int64(info.NCPU)*1024), nil
+}

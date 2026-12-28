@@ -148,5 +148,13 @@ func readContainerStats(ctx context.Context, rt runtime.Runtime, id string) (*co
 	if err != nil {
 		return nil, err
 	}
+	// With a limit, full load is the limit and not one core.
+	limits, err := rt.GetResources(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if limits.CPUCores > 0 {
+		cpu /= limits.CPUCores
+	}
 	return &containerMetrics{cpuPercent: cpu, memPercent: memory}, nil
 }

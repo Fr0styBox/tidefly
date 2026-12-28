@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
@@ -123,9 +124,7 @@ func (h *Handler) updateResources(ctx context.Context, input *updateResourcesInp
 	if err != nil {
 		return nil, fmt.Errorf("update resources: %w", err)
 	}
-	if input.Body.Replicas > 0 || input.Body.Autoscaling != nil || input.Body.DeployStrategy != "" {
-		h.syncManifestScaling(details.Name, input)
-	}
+	h.syncManifest(ctx, details.Labels["tidefly.service-id"], input)
 	out := &updateResourcesOutput{}
 	out.Body.RestartRequired = result.RestartRequired
 	out.Body.Applied = result.Applied
@@ -140,9 +139,13 @@ func (h *Handler) updateResources(ctx context.Context, input *updateResourcesInp
 	return out, nil
 }
 
-func (h *Handler) syncManifestScaling(containerName string, input *updateResourcesInput) {
+// syncManifest keeps what was changed for the next container of the service.
+func (h *Handler) syncManifest(ctx context.Context, serviceID string, input *updateResourcesInput) {
+	if serviceID == "" {
+		return
+	}
 	var svc models.Service
-	if err := h.db.Where("name = ?", containerName).First(&svc).Error; err != nil {
+	if err := h.db.WithContext(ctx).Where("id = ?", serviceID).First(&svc).Error; err != nil {
 		return
 	}
 	if svc.ManifestJSON == "" {
@@ -152,6 +155,7 @@ func (h *Handler) syncManifestScaling(containerName string, input *updateResourc
 	if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
 		return
 	}
+	setLimits(&raw.Spec.Container, input.Body.MemoryMB, input.Body.CPUCores)
 	if raw.Spec.Scaling == nil {
 		raw.Spec.Scaling = &manifest.ScalingSpec{}
 	}
@@ -172,4 +176,23 @@ func (h *Handler) syncManifestScaling(containerName string, input *updateResourc
 		return
 	}
 	h.db.Model(&svc).Update("manifest_json", string(updated))
+}
+
+// setLimits stores the limits of a container; 0 means none.
+func setLimits(c *manifest.ContainerSpec, memoryMB int64, cores float64) {
+	r := manifest.ResourceSpec{}
+	if c.Resources != nil {
+		r = *c.Resources
+	}
+	r.MemoryLimit, r.CPULimit = "", ""
+	if memoryMB > 0 {
+		r.MemoryLimit = strconv.FormatInt(memoryMB, 10) + "Mi"
+	}
+	if cores > 0 {
+		r.CPULimit = strconv.FormatFloat(cores, 'g', -1, 64)
+	}
+	c.Resources = &r
+	if r == (manifest.ResourceSpec{}) {
+		c.Resources = nil
+	}
 }

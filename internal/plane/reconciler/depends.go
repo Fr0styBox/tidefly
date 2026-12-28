@@ -16,7 +16,7 @@ func (r *Reconciler) heldBack(ctx context.Context, svc *models.Service, deps []m
 	if !strings.HasPrefix(svc.LastError, manifest.ErrDependency.Error()) {
 		return false
 	}
-	_, err := manifest.CheckDependencies(ctx, r.db, r.rt, svc.ProjectID, deps)
+	_, err := manifest.CheckDependencies(ctx, r.db, r.rt, svc.ProjectID, manifest.Required(deps))
 	if err != nil && !errors.Is(err, manifest.ErrDependency) {
 		r.log.Error("reconciler", fmt.Sprintf("dependencies of %q", svc.Name), err)
 	}

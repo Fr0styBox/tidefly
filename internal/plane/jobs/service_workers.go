@@ -718,7 +718,7 @@ func (w *HealWorker) Work(ctx context.Context, job *river.Job[HealArgs]) error {
 		}
 		up = manifest.Up(list, svc.Name)
 	}
-	if down, err := manifest.LeftDown(ctx, w.h.db, &svc, up); down || err != nil {
+	if down, err := manifest.LeftDown(ctx, w.h.db, &svc, up, false); down || err != nil {
 		return err
 	}
 

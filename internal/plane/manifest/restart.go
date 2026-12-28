@@ -23,14 +23,18 @@ func Up(containers []runtime.Container, service string) int {
 }
 
 // LeftDown reports whether the restart policy of the service forbids replacing
-// containers that exited. A running service of which nothing is up has then
-// finished and is marked stopped, so that a pruned container is no crash.
-func LeftDown(ctx context.Context, db *gorm.DB, svc *models.Service, up int) (bool, error) {
+// containers that exited: never, or on-failure when all of them ended cleanly.
+// A running service of which nothing is up has then finished and is marked
+// stopped, so that a pruned container is no crash.
+func LeftDown(ctx context.Context, db *gorm.DB, svc *models.Service, up int, clean bool) (bool, error) {
 	var m ServiceManifest
 	if err := json.Unmarshal([]byte(svc.ManifestJSON), &m); err != nil {
 		return false, fmt.Errorf("manifest of %q: %w", svc.Name, err)
 	}
-	if m.Spec.Scaling == nil || m.Spec.Scaling.Restart != "never" {
+	if m.Spec.Scaling == nil {
+		return false, nil
+	}
+	if p := m.Spec.Scaling.Restart; p != "never" && (p != "on-failure" || up > 0 || !clean) {
 		return false, nil
 	}
 	if up > 0 {
@@ -43,4 +47,16 @@ func LeftDown(ctx context.Context, db *gorm.DB, svc *models.Service, up int) (bo
 		return true, fmt.Errorf("mark %q finished: %w", svc.Name, err)
 	}
 	return true, nil
+}
+
+// EndedCleanly reports whether the service has containers and all of them
+// exited with code 0.
+func EndedCleanly(ctx context.Context, rt runtime.Runtime, containers []runtime.Container) bool {
+	for _, c := range containers {
+		details, err := rt.GetContainer(ctx, c.ID)
+		if err != nil || c.Status != runtime.StatusExited || details.ExitCode != 0 {
+			return false
+		}
+	}
+	return len(containers) > 0
 }
