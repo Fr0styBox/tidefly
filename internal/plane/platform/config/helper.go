@@ -12,10 +12,6 @@ func (c *Config) SMTPConfigured() bool {
 		c.SMTP.Host != "127.0.0.1"
 }
 
-func (c *Config) RedisConfigured() bool {
-	return c.Redis.URL != "" || c.Redis.Addr != ""
-}
-
 func (c *Config) IsDevelopment() bool {
 	return c.App.Env == "development"
 }

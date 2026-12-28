@@ -340,12 +340,7 @@ func (s *Server) planeCertSANs() []string {
 		}
 	}
 
-	// Base domain — prefer TRAEFIK_BASE_DOMAIN, fall back to legacy CADDY_BASE_DOMAIN.
-	baseDomain := os.Getenv("TRAEFIK_BASE_DOMAIN")
-	if baseDomain == "" {
-		baseDomain = os.Getenv("CADDY_BASE_DOMAIN")
-	}
-	if baseDomain != "" {
+	if baseDomain := os.Getenv("TRAEFIK_BASE_DOMAIN"); baseDomain != "" {
 		dnsNames = appendUnique(dnsNames, "dashboard."+baseDomain)
 	}
 

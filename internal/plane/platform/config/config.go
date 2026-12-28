@@ -61,12 +61,6 @@ func parse() *Config {
 		Database: DatabaseConfig{
 			URL: viper.GetString("DATABASE_URL"),
 		},
-		Redis: RedisConfig{
-			URL:      viper.GetString("REDIS_URL"),
-			Addr:     viper.GetString("REDIS_ADDR"),
-			User:     viper.GetString("REDIS_USER"),
-			Password: viper.GetString("REDIS_PASSWORD"),
-		},
 		Auth: AuthConfig{
 			JWTSecret: viper.GetString("JWT_SECRET"),
 		},

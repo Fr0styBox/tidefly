@@ -122,7 +122,7 @@ func (m *DevPathsModel) View() string {
 		styles.Subtitle.Render("Where are the source repos on your machine?"),
 		"",
 		lipgloss.NewStyle().Foreground(styles.Muted).Render(
-			"  Postgres + Redis run in Docker.\n"+
+			"  Postgres runs in Docker.\n"+
 				"  Backend and UI are started locally with 'go run' and 'pnpm dev'.",
 		),
 		"",

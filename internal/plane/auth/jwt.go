@@ -196,8 +196,7 @@ func GenerateAPIToken() (string, error) {
 }
 
 // ── TokenStore — PostgreSQL backed ───────────────────────────────────────────
-// Replaces the Redis implementation. Refresh tokens are stored in
-// the refresh_tokens table. Same semantics, zero extra dependencies.
+// Refresh tokens are stored in the refresh_tokens table.
 
 const refreshTokenTTL = 7 * 24 * time.Hour
 

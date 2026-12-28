@@ -31,15 +31,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-      redis:
-        image: redis:8-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -52,7 +43,6 @@ jobs:
       - name: Test
         env:
           DATABASE_URL: postgres://tidefly-plane:testpassword@localhost:5432/tidefly_test?sslmode=disable
-          REDIS_URL: redis://localhost:6379
           APP_ENV: test
           APP_SECRET_KEY: test-secret-key-for-ci-only-32chars
         run: go test -p 1 ./... -race -coverprofile=coverage.txt -covermode=atomic

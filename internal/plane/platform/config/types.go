@@ -5,7 +5,6 @@ import "time"
 type Config struct {
 	App        AppConfig
 	Database   DatabaseConfig
-	Redis      RedisConfig
 	Auth       AuthConfig
 	SMTP       SMTPConfig
 	Runtime    RuntimeConfig
@@ -29,13 +28,6 @@ type AppConfig struct {
 
 type DatabaseConfig struct {
 	URL string
-}
-
-type RedisConfig struct {
-	URL      string
-	Addr     string
-	User     string
-	Password string
 }
 
 type AuthConfig struct {
