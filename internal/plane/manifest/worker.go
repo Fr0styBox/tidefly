@@ -34,7 +34,8 @@ func SavePorts(ctx context.Context, db *gorm.DB, svc *models.Service, containers
 		return nil
 	}
 	var ports []int32
-	for _, c := range containers {
+	current, _ := Slots(svc, containers)
+	for _, c := range current {
 		if c.Labels[runtime.LabelServiceID] != svc.ID.String() || c.Status != runtime.StatusRunning {
 			continue
 		}
@@ -88,13 +89,12 @@ func Reroute(
 	})); err != nil {
 		return err
 	}
-	if slices.Equal(before, svc.WorkerPorts) {
-		return nil
+	if !slices.Equal(before, svc.WorkerPorts) {
+		// The new ports are saved: a canceled wait undoes nothing.
+		select {
+		case <-ctx.Done():
+		case <-time.After(routeSettle):
+		}
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(routeSettle):
-		return nil
-	}
+	return nil
 }

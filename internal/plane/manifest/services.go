@@ -32,11 +32,12 @@ func (h *Handler) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
 		return nil, err
 	}
 	views := make([]serviceView, 0, len(services))
+	builder := h.mgr.Views()
 	for i := range services {
 		if !allowed(services[i].ProjectID) {
 			continue
 		}
-		rt, drift := h.mgr.BuildView(ctx, &services[i])
+		rt, drift := builder.Build(ctx, &services[i])
 		views = append(views, serviceView{Service: services[i], Runtime: rt, Drift: drift})
 	}
 	return &listOutput{Body: views}, nil
@@ -57,7 +58,7 @@ func (h *Handler) get(ctx context.Context, input *getInput) (*getOutput, error) 
 	if err != nil {
 		return nil, err
 	}
-	rt, drift := h.mgr.BuildView(ctx, svc)
+	rt, drift := h.mgr.Views().Build(ctx, svc)
 	return &getOutput{Body: serviceView{Service: *svc, Runtime: rt, Drift: drift}}, nil
 }
 

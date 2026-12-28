@@ -357,6 +357,14 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		}
 	}
 
+	// The tag may stand for a newer image by now. A heal keeps the local one.
+	if resolved.Build == nil {
+		if err := w.h.refresh(ctx, &svc, resolved.Container.Image); err != nil {
+			w.h.markFailed(&svc, err)
+			return err
+		}
+	}
+
 	if err := w.h.rollout(ctx, &svc, resolved); err != nil {
 		w.h.markFailed(&svc, err)
 		return cancelRefusal(err)
@@ -647,6 +655,8 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 			svcContainers = append(svcContainers, ct)
 		}
 	}
+	// A slot on its way in or out is not scaled.
+	svcContainers, _ = manifest.Slots(svc, svcContainers)
 	if len(svcContainers) == 0 {
 		return nil
 	}

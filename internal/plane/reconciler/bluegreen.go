@@ -40,12 +40,6 @@ func (r *Reconciler) blueGreen(ctx context.Context, rt runtime.Runtime, svc *mod
 
 	r.log.Info("reconciler", fmt.Sprintf("blue-green: %q slot=%s healthy — switching traffic", svc.Name, newSlot))
 
-	// Traefik finds the new slot of a worker by its port.
-	if err := manifest.Reroute(ctx, r.db, rt, svc, func(c runtime.Container) bool { return c.Name == newName }); err != nil {
-		_ = rt.DeleteContainer(context.WithoutCancel(ctx), newName, true)
-		return fmt.Errorf("blue-green: switch route, the old slot stays: %w", err)
-	}
-
 	if svc.WorkerID == "" && resolved.Expose.Domain != "" {
 		route := ingress.Route{
 			ServiceName: svc.Name,
@@ -61,6 +55,12 @@ func (r *Reconciler) blueGreen(ctx context.Context, rt runtime.Runtime, svc *mod
 		}
 	}
 
+	// Traefik finds the new slot of a worker by its port.
+	if err := manifest.SwitchSlot(ctx, r.db, rt, svc, newSlot, newName); err != nil {
+		_ = rt.DeleteContainer(context.WithoutCancel(ctx), newName, true)
+		return fmt.Errorf("blue-green: switch, the old slot stays: %w", err)
+	}
+
 	// Everything else of the service goes, also what a heal left under its plain name.
 	if containers, err := rt.ListContainers(ctx, true); err == nil {
 		for _, ct := range manifest.Others(containers, svc.ID.String(), newName) {
@@ -70,7 +70,6 @@ func (r *Reconciler) blueGreen(ctx context.Context, rt runtime.Runtime, svc *mod
 		}
 	}
 
-	r.db.Model(svc).Update("active_slot", newSlot)
 	r.log.Info("reconciler", fmt.Sprintf("blue-green: %q complete — active slot=%s", svc.Name, newSlot))
 	return nil
 }

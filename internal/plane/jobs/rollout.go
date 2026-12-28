@@ -112,3 +112,12 @@ func (h *ServiceWorkers) service(id string) (models.Service, error) {
 	}
 	return svc, nil
 }
+
+// refresh fetches what the registry has under the image name now.
+func (h *ServiceWorkers) refresh(ctx context.Context, svc *models.Service, image string) error {
+	rt, err := h.runtimeOf(ctx, svc)
+	if err != nil {
+		return err
+	}
+	return rt.RefreshImage(ctx, image)
+}

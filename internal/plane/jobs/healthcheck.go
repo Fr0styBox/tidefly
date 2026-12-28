@@ -25,11 +25,34 @@ func (w *HealthCheckWorker) Work(ctx context.Context, _ *river.Job[HealthCheckAr
 		return err
 	}
 	for _, svc := range offline {
-		if _, err := w.h.nodes.Runtime(ctx, svc.WorkerID); err != nil {
+		if err := w.checkOnWorker(ctx, &svc); err != nil {
 			w.h.log.Warn("jobs", fmt.Sprintf("service %q: %v", svc.Name, err))
 		}
 	}
 	return nil
+}
+
+func (w *HealthCheckWorker) checkOnWorker(ctx context.Context, svc *models.Service) error {
+	rt, err := w.h.nodes.Runtime(ctx, svc.WorkerID)
+	if err != nil {
+		return err
+	}
+	containers, err := rt.ListContainers(ctx, true)
+	if err != nil {
+		return fmt.Errorf("list containers: %w", err)
+	}
+	return markUp(ctx, w.h.db, svc, containers)
+}
+
+// markUp records that a service runs again. The error stays: it may tell of an
+// update that failed.
+func markUp(ctx context.Context, db *gorm.DB, svc *models.Service, containers []runtime.Container) error {
+	if svc.Status == models.ServiceStatusRunning || manifest.Up(containers, svc.Name) == 0 {
+		return nil
+	}
+	return db.WithContext(ctx).Model(&models.Service{}).
+		Where("id = ? AND status = ?", svc.ID, svc.Status).
+		Update("status", models.ServiceStatusRunning).Error
 }
 
 // CheckServices fails the deploys that are stuck and marks services with a
@@ -56,11 +79,8 @@ func CheckServices(ctx context.Context, db *gorm.DB, rt runtime.Runtime) ([]mode
 		case svc.ManifestJSON == "": // never deployed
 		case svc.WorkerID != "":
 			remote = append(remote, *svc)
-		case svc.Status != models.ServiceStatusRunning && manifest.Up(containers, svc.Name) > 0:
-			// The error stays: it may tell of an update that failed.
-			err = db.WithContext(ctx).Model(&models.Service{}).
-				Where("id = ? AND status = ?", svc.ID, svc.Status).
-				Update("status", models.ServiceStatusRunning).Error
+		default:
+			err = markUp(ctx, db, svc, containers)
 		}
 		if err != nil {
 			return remote, fmt.Errorf("check %q: %w", svc.Name, err)

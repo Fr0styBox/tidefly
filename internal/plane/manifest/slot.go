@@ -7,7 +7,10 @@ import (
 	"slices"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/models"
 )
 
 // ErrUnhealthy marks a new version that did not get ready. The old one stays.
@@ -104,6 +107,43 @@ func takeName(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpe
 		if err := rt.JoinNetwork(ctx, c.ID, *join.link, join.priority); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// LabelSlot names the blue-green slot a container was made for.
+const LabelSlot = "tidefly.slot"
+
+// Slots splits the containers of a service into those of the slot that serves
+// and those of another one: a version that is still to prove itself or one that
+// was left over. These get no traffic and are the first to go.
+func Slots(svc *models.Service, containers []runtime.Container) (current, stale []runtime.Container) {
+	for _, c := range containers {
+		if c.Labels[LabelSlot] == svc.ActiveSlotName {
+			current = append(current, c)
+		} else {
+			stale = append(stale, c)
+		}
+	}
+	return current, stale
+}
+
+// SwitchSlot makes a started slot the serving one, in the record and on the
+// route. From then on it stays, whatever happens to the rest of the deploy.
+func SwitchSlot(
+	ctx context.Context, db *gorm.DB, rt runtime.Runtime, svc *models.Service, slot, name string,
+) error {
+	old := svc.ActiveSlotName
+	save := func(value string) error {
+		svc.ActiveSlotName = value
+		return db.WithContext(context.WithoutCancel(ctx)).Model(&models.Service{}).
+			Where("id = ?", svc.ID).Update("active_slot", value).Error
+	}
+	if err := save(slot); err != nil {
+		return fmt.Errorf("save slot of %q: %w", svc.Name, err)
+	}
+	if err := Reroute(ctx, db, rt, svc, func(c runtime.Container) bool { return c.Name == name }); err != nil {
+		return errors.Join(err, save(old))
 	}
 	return nil
 }

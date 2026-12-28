@@ -145,15 +145,41 @@ func NewManager(
 	return &Manager{db: db, queue: q, log: log, gitSvc: gitSvc, nodes: nodes, ingress: ingressAdapter}
 }
 
-func (m *Manager) BuildView(ctx context.Context, svc *models.Service) (rv *RuntimeView, dv *DriftView) {
+// Views builds views and asks each server for its containers once.
+type Views struct {
+	m      *Manager
+	listed map[string][]runtime.Container
+	failed map[string]bool
+}
+
+func (m *Manager) Views() *Views {
+	return &Views{m: m, listed: map[string][]runtime.Container{}, failed: map[string]bool{}}
+}
+
+func (v *Views) containers(ctx context.Context, workerID string) ([]runtime.Container, bool) {
+	if list, ok := v.listed[workerID]; ok {
+		return list, true
+	}
+	if v.failed[workerID] {
+		return nil, false
+	}
 	ctx, cancel := context.WithTimeout(ctx, viewTimeout)
 	defer cancel()
-	rt, err := m.nodes.Runtime(ctx, svc.WorkerID)
-	if err != nil {
-		return nil, nil
+	rt, err := v.m.nodes.Runtime(ctx, workerID)
+	if err == nil {
+		var list []runtime.Container
+		if list, err = rt.ListContainers(ctx, true); err == nil {
+			v.listed[workerID] = list
+			return list, true
+		}
 	}
-	containers, err := rt.ListContainers(ctx, true)
-	if err != nil {
+	v.failed[workerID] = true
+	return nil, false
+}
+
+func (v *Views) Build(ctx context.Context, svc *models.Service) (rv *RuntimeView, dv *DriftView) {
+	containers, ok := v.containers(ctx, svc.WorkerID)
+	if !ok {
 		return nil, nil
 	}
 	var running int

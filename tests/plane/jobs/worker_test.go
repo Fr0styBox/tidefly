@@ -98,3 +98,30 @@ func TestNoFallbackForAWorker(t *testing.T) {
 		t.Errorf("plane: %v", err)
 	}
 }
+
+// A deploy that was cut off leaves the new slot beside the serving one. Which
+// name sorts higher must not decide which of them goes.
+func TestOnlyTheServingSlotCounts(t *testing.T) {
+	svc := &models.Service{ID: uuid.New(), Name: "web", ActiveSlotName: "green"}
+	labeled := func(name, slot string) runtime.Container {
+		return runtime.Container{Name: name, Labels: map[string]string{manifest.LabelSlot: slot}}
+	}
+	current, stale := manifest.Slots(svc, []runtime.Container{
+		labeled("web-green", "green"), labeled("web-blue", "blue"), {Name: "web"}, labeled("web-2", "green"),
+	})
+	names := func(list []runtime.Container) (got []string) {
+		for _, c := range list {
+			got = append(got, c.Name)
+		}
+		return got
+	}
+	if !slices.Equal(names(current), []string{"web-green", "web-2"}) ||
+		!slices.Equal(names(stale), []string{"web-blue", "web"}) {
+		t.Errorf("current = %v, stale = %v", names(current), names(stale))
+	}
+
+	resolved := &manifest.ResolvedManifest{Name: "web", Labels: map[string]string{}}
+	if got := manifest.Container(svc, resolved, "web-2", "n", false).Labels[manifest.LabelSlot]; got != "green" {
+		t.Errorf("a replica is made for slot %q", got)
+	}
+}

@@ -140,10 +140,29 @@ func (r *Reconciler) reconcileNode(ctx context.Context, workerID string, service
 	byService := indexByService(containers)
 
 	for _, svc := range services {
+		// Read again, after the list: a deploy that started since then has its
+		// containers in it, which are none of our business.
+		var fresh models.Service
+		if err := r.db.WithContext(ctx).First(&fresh, "id = ?", svc.ID).Error; err != nil {
+			continue
+		}
+		*svc = fresh
+		if svc.Status == models.ServiceStatusDeploying || svc.Status == models.ServiceStatusStopped {
+			continue
+		}
 		// A restart may have changed the ports.
 		if err := manifest.SavePorts(ctx, r.db, svc, containers); err != nil {
 			r.log.Error("reconciler", "save ports", err)
 		}
+		current, stale := manifest.Slots(svc, byService[svc.Name])
+		for _, c := range stale {
+			r.log.Info("reconciler", fmt.Sprintf("removing %q, its slot does not serve %q", c.Name, svc.Name))
+			_ = rt.StopContainer(ctx, c.ID, runtime.StopOptions{})
+			if err := rt.DeleteContainer(ctx, c.ID, true); err != nil {
+				r.log.Error("reconciler", fmt.Sprintf("remove %q", c.Name), err)
+			}
+		}
+		byService[svc.Name] = current
 		r.reconcileOne(ctx, rt, svc, byService)
 	}
 }
@@ -322,9 +341,14 @@ func (r *Reconciler) update(ctx context.Context, rt runtime.Runtime, svc *models
 	r.log.Info("reconciler", fmt.Sprintf("update: %q strategy=%s", svc.Name, resolved.Scaling.Strategy))
 	r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
 
+	// The same tag stands for another image now.
 	var err error
-	switch resolved.Scaling.Strategy {
-	case "blue-green":
+	if resolved.Build == nil {
+		err = rt.RefreshImage(ctx, resolved.Container.Image)
+	}
+	switch {
+	case err != nil:
+	case resolved.Scaling.Strategy == "blue-green":
 		err = r.blueGreen(ctx, rt, svc, resolved)
 	default:
 		err = r.rolling(ctx, rt, svc, resolved)
