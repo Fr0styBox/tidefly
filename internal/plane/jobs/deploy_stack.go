@@ -21,7 +21,8 @@ var errStackRefused = errors.New("stack refused")
 // cancelRefusal stops the job for what a retry cannot change.
 func cancelRefusal(err error) error {
 	if errors.Is(err, errStackRefused) || errors.Is(err, ErrVolumeRefused) ||
-		errors.Is(err, manifest.ErrNameRefused) || errors.Is(err, manifest.ErrDomainRefused) || errors.Is(err, runtime.ErrNameTaken) {
+		errors.Is(err, manifest.ErrNameRefused) || errors.Is(err, manifest.ErrDomainRefused) || errors.Is(err, runtime.ErrNameTaken) ||
+		errors.Is(err, manifest.ErrUnhealthy) {
 		return river.JobCancel(err)
 	}
 	return err

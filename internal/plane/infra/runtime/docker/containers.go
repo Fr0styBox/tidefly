@@ -267,12 +267,12 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	// A name that several networks know is looked up in the one with the highest
 	// priority first (Docker 28). The stack comes before project and proxy.
 	if spec.Link != nil {
-		if err := d.join(ctx, resp.ID, spec.Link, 1); err != nil {
+		if err := d.JoinNetwork(ctx, resp.ID, *spec.Link, 1); err != nil {
 			return err
 		}
 	}
 	if spec.Expose != nil {
-		if err := d.join(ctx, resp.ID, spec.Expose, 0); err != nil {
+		if err := d.JoinNetwork(ctx, resp.ID, *spec.Expose, 0); err != nil {
 			return err
 		}
 	}

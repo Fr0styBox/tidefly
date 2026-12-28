@@ -132,3 +132,19 @@ func mapPodmanNetwork(n podmanNetwork) runtime.Network {
 		Labels: labels,
 	}
 }
+
+// JoinNetwork connects a container under an alias, creating the network first.
+// Podman has no priority between networks.
+func (p *Runtime) JoinNetwork(ctx context.Context, containerID string, l runtime.NetworkLink, _ int) error {
+	// An existing network is not an error for the connect call below.
+	_ = p.CreateNetwork(ctx, l.Network)
+	body := map[string]any{"container": containerID, "aliases": []string{l.Alias}}
+	code, _, err := p.c.post(ctx, "/libpod/networks/"+escPath(l.Network)+"/connect", nil, body)
+	if err != nil {
+		return fmt.Errorf("podman connect network %q: %w", l.Network, err)
+	}
+	if code >= 300 {
+		return fmt.Errorf("podman connect network %q: status %d", l.Network, code)
+	}
+	return nil
+}

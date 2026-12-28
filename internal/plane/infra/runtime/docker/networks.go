@@ -63,13 +63,13 @@ func (d *Runtime) DisconnectNetwork(ctx context.Context, containerID, networkNam
 	return nil
 }
 
-// join connects a container to its link network, creating it first.
-func (d *Runtime) join(ctx context.Context, containerID string, l *runtime.NetworkLink, priority int) error {
+// JoinNetwork connects a container under an alias, creating the network first.
+func (d *Runtime) JoinNetwork(ctx context.Context, containerID string, l runtime.NetworkLink, priority int) error {
 	if err := d.CreateNetwork(ctx, l.Network); err != nil && !cerrdefs.IsConflict(err) {
 		return fmt.Errorf("create network %q: %w", l.Network, err)
 	}
 	err := d.client.NetworkConnect(ctx, l.Network, containerID,
-		&dockernetwork.EndpointSettings{Aliases: []string{l.Alias}, GwPriority: priority})
+		&dockernetwork.EndpointSettings{Aliases: aliases(l.Alias), GwPriority: priority})
 	if err != nil {
 		return fmt.Errorf("connect network %q: %w", l.Network, err)
 	}

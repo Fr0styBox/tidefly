@@ -34,14 +34,8 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 	spec := manifest.Container(svc, resolved, newName, network, r.rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 
-	if err := r.rt.CreateContainer(ctx, spec); err != nil {
-		return fmt.Errorf("blue-green: create %s container: %w", newSlot, err)
-	}
-
-	if err := waitHealthy(ctx, r.rt, newName, healthTimeout); err != nil {
-		_ = r.rt.StopContainer(ctx, newName, runtime.StopOptions{})
-		_ = r.rt.DeleteContainer(ctx, newName, true)
-		return fmt.Errorf("blue-green: new slot %q unhealthy, rolled back: %w", newName, err)
+	if err := manifest.StartSlot(ctx, r.rt, spec); err != nil {
+		return fmt.Errorf("blue-green: start %s slot, the old one stays: %w", newSlot, err)
 	}
 
 	r.log.Info("reconciler", fmt.Sprintf("blue-green: %q slot=%s healthy — switching traffic", svc.Name, newSlot))

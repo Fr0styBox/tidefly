@@ -235,6 +235,8 @@ type Runtime interface {
 	CreateNetwork(ctx context.Context, name string) error
 	DeleteNetwork(ctx context.Context, id string) error
 	ConnectNetwork(ctx context.Context, containerID, networkName string) error
+	// JoinNetwork connects a container under an alias, creating the network first.
+	JoinNetwork(ctx context.Context, containerID string, l NetworkLink, priority int) error
 	DisconnectNetwork(ctx context.Context, containerID, networkName string) error
 
 	EventStream(ctx context.Context) (<-chan ContainerEvent, <-chan error)

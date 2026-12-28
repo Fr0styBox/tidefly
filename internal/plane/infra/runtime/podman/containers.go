@@ -397,7 +397,10 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		if l != nil {
 			// An existing network is not an error for the create call below.
 			_ = p.CreateNetwork(ctx, l.Network)
-			networks[l.Network] = map[string]any{"aliases": []string{l.Alias}}
+			networks[l.Network] = map[string]any{}
+			if l.Alias != "" {
+				networks[l.Network] = map[string]any{"aliases": []string{l.Alias}}
+			}
 		}
 	}
 	body["networks"] = networks

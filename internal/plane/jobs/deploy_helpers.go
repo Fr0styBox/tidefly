@@ -53,14 +53,8 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 	spec := manifest.Container(svc, resolved, newName, network, h.rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 
-	if err := h.rt.CreateContainer(ctx, spec); err != nil {
-		return fmt.Errorf("create %s container: %w", newSlot, err)
-	}
-
-	if err := waitHealthy(ctx, h.rt, newName, 60*time.Second); err != nil {
-		_ = h.rt.StopContainer(ctx, newName, runtime.StopOptions{})
-		_ = h.rt.DeleteContainer(ctx, newName, true)
-		return fmt.Errorf("new container %q unhealthy, rolled back: %w", newName, err)
+	if err := manifest.StartSlot(ctx, h.rt, spec); err != nil {
+		return fmt.Errorf("start %s slot, the old one stays: %w", newSlot, err)
 	}
 
 	if resolved.Expose.Domain != "" {
@@ -98,33 +92,6 @@ func nextSlot(current string) string {
 		return "blue"
 	}
 	return "green"
-}
-
-func waitHealthy(ctx context.Context, rt runtime.Runtime, containerName string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		containers, err := rt.ListContainers(ctx, true)
-		if err != nil {
-			return fmt.Errorf("list containers: %w", err)
-		}
-		for _, ct := range containers {
-			if ct.Name != containerName {
-				continue
-			}
-			switch ct.Status {
-			case runtime.StatusRunning:
-				return nil
-			case runtime.StatusExited, runtime.StatusDead:
-				return fmt.Errorf("container %q exited during startup (status=%s)", containerName, ct.Status)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
-	}
-	return fmt.Errorf("container %q did not become healthy within %s", containerName, timeout)
 }
 
 // ── Container Stats ───────────────────────────────────────────────────────────

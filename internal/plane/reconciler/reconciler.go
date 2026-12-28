@@ -3,6 +3,7 @@ package reconciler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -202,7 +203,14 @@ func (r *Reconciler) reconcileOne(ctx context.Context, svc *models.Service, bySe
 	case ActionScaleDown:
 		r.scaleDown(ctx, svc, actual, len(actual))
 	case ActionUpdate:
-		r.update(ctx, svc, resolved)
+		if resolved.Scaling.Strategy != "blue-green" {
+			r.update(ctx, svc, resolved)
+			return
+		}
+		// Waiting for the new slot must not hold up the other services; the
+		// deploying status keeps the next tick away from this one.
+		r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
+		go r.update(ctx, svc, resolved)
 	case ActionRedeploy:
 		r.redeploy(ctx, svc, resolved)
 	}
@@ -433,6 +441,11 @@ func (r *Reconciler) update(ctx context.Context, svc *models.Service, resolved *
 	if err != nil {
 		r.log.Error("reconciler", fmt.Sprintf("update failed for %q", svc.Name), err)
 		r.db.Model(svc).Updates(map[string]any{"status": models.ServiceStatusFailed, colLastError: err.Error()})
+		// An image that does not get healthy is not tried on every tick; the next
+		// look at the registry reports it again.
+		if errors.Is(err, manifest.ErrUnhealthy) {
+			r.db.Model(svc).Update("remote_digest", "")
+		}
 		return
 	}
 
