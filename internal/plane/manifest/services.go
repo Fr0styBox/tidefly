@@ -199,7 +199,7 @@ type serviceUpdateInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Body struct {
 		Image    string   `json:"image,omitempty"    maxLength:"512"`
-		Env      []EnvVar `json:"env,omitempty"`
+		Env      []EnvVar `json:"env,omitempty" doc:"Replaces all variables; left out they stay"`
 		Replicas int      `json:"replicas,omitempty" minimum:"1" maximum:"20"`
 		Domain   string   `json:"domain,omitempty"   maxLength:"253"`
 	}
@@ -212,6 +212,9 @@ type updateOutput struct {
 func (h *Handler) update(ctx context.Context, input *serviceUpdateInput) (*updateOutput, error) {
 	if _, err := h.load(ctx, input.ID); err != nil {
 		return nil, err
+	}
+	if err := checkEnv(input.Body.Env); err != nil {
+		return nil, huma400(err.Error())
 	}
 	svc, err := h.mgr.Update(ctx, input.ID, UpdateRequest{
 		Image:    input.Body.Image,

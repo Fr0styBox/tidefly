@@ -116,10 +116,6 @@
         "name": {
           "type": "string"
         },
-        "secret": {
-          "description": "Not in effect yet.",
-          "type": "string"
-        },
         "value": {
           "type": "string"
         }

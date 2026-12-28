@@ -99,6 +99,7 @@ func TestManifestsAreReadStrictly(t *testing.T) {
 		"unknown JSON field": `{"apiVersion":"tidefly/v1","kind":"service","spec":{"ports":1}}`,
 		"link":               head + "spec: {container: {image: a}, link: {network: n}}\n",
 		"link in JSON":       `{"apiVersion":"tidefly/v1","kind":"service","spec":{"link":{}}}`,
+		"secret":             head + "spec: {container: {image: a, env: [{name: P, secret: db/password}]}}\n",
 		"second document":    head + "---\n" + head,
 		"trailing JSON":      `{"apiVersion":"tidefly/v1","kind":"service"}{}`,
 		"version":            "kind: service\n",

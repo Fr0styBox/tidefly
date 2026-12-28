@@ -62,6 +62,9 @@ func Normalize(data []byte) (string, error) {
 		if err := CheckResources(s.Spec.Container.Resources); err != nil {
 			return "", err
 		}
+		if err := checkEnv(s.Spec.Container.Env); err != nil {
+			return "", err
+		}
 	}
 	normalized, err := json.Marshal(out)
 	return string(normalized), err
@@ -87,6 +90,17 @@ func decodeYAML(data []byte, out any) error {
 	}
 	if err := d.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
 		return errors.New("more than one document")
+	}
+	return nil
+}
+
+// checkEnv refuses secret references: nothing resolves them yet, so the
+// variable would be empty.
+func checkEnv(env []EnvVar) error {
+	for _, e := range env {
+		if e.Secret != "" {
+			return fmt.Errorf("%w: env %q: secret is not supported yet, use value", ErrInvalidManifest, e.Name)
+		}
 	}
 	return nil
 }

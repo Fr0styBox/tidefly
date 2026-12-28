@@ -89,7 +89,7 @@ func splitLast(s, sep string) [2]string {
 type EnvVar struct {
 	Name   string `json:"name" yaml:"name"`
 	Value  string `json:"value,omitempty" yaml:"value,omitempty"`
-	Secret string `json:"secret,omitempty" yaml:"secret,omitempty" doc:"Not in effect yet."`
+	Secret string `json:"secret,omitempty" yaml:"secret,omitempty" hidden:"true"`
 }
 
 type VolumeSpec struct {
