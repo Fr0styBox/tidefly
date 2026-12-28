@@ -58,7 +58,7 @@ func (d *Runtime) EventStream(ctx context.Context) (<-chan runtime.ContainerEven
 					id = id[:12]
 				}
 
-				out <- runtime.ContainerEvent{
+				event := runtime.ContainerEvent{
 					Type:        evtType,
 					ContainerID: id,
 					Name:        msg.Actor.Attributes["name"],
@@ -66,6 +66,11 @@ func (d *Runtime) EventStream(ctx context.Context) (<-chan runtime.ContainerEven
 					Status:      runtime.EventToStatus(evtType),
 					Time:        time.Unix(msg.Time, 0),
 					Labels:      msg.Actor.Attributes,
+				}
+				out <- event
+				if evtType == runtime.EventDie && d.asked.Take(msg.Actor.ID) {
+					event.Type, event.Status = runtime.EventStop, runtime.EventToStatus(runtime.EventStop)
+					out <- event
 				}
 			}
 		}

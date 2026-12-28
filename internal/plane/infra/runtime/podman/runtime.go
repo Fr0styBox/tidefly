@@ -16,8 +16,9 @@ import (
 )
 
 type Runtime struct {
-	c  *client.Client
-	db *gorm.DB // optional — nil for plain runtime without DB
+	c     *client.Client
+	db    *gorm.DB // optional — nil for plain runtime without DB
+	asked runtime.Requested
 }
 
 func New(socketPath string, db *gorm.DB) (*Runtime, error) {

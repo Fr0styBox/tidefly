@@ -4,6 +4,7 @@ package docker
 import (
 	"fmt"
 
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/docker/docker/client"
 	"gorm.io/gorm"
 )
@@ -11,6 +12,7 @@ import (
 type Runtime struct {
 	client *client.Client
 	db     *gorm.DB // optional — nil for plain runtime without DB
+	asked  runtime.Requested
 }
 
 func New(socketPath string, db *gorm.DB) (*Runtime, error) {

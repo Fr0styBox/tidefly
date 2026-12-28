@@ -153,6 +153,14 @@ func (p *Runtime) StartContainer(ctx context.Context, id string) error {
 	return nil
 }
 
+// expectEnd notes that the container is about to be ended on request. One that
+// does not run has no end to come.
+func (p *Runtime) expectEnd(ctx context.Context, ref string) {
+	if in, err := p.inspect(ctx, ref); err == nil && in.State != nil && in.State.Running {
+		p.asked.Mark(in.ID)
+	}
+}
+
 func timeout(seconds *int) *uint {
 	if seconds == nil || *seconds < 0 {
 		return nil
@@ -161,6 +169,7 @@ func timeout(seconds *int) *uint {
 }
 
 func (p *Runtime) StopContainer(ctx context.Context, id string, opts runtime.StopOptions) error {
+	p.expectEnd(ctx, id)
 	err := p.c.ContainerStop(ctx, id, container.StopOptions{Timeout: timeout(opts.Timeout)})
 	if err != nil && !errdefs.IsNotModified(err) {
 		return fmt.Errorf("podman stop %q: %w", id, err)
@@ -169,6 +178,7 @@ func (p *Runtime) StopContainer(ctx context.Context, id string, opts runtime.Sto
 }
 
 func (p *Runtime) RestartContainer(ctx context.Context, id string, opts runtime.StopOptions) error {
+	p.expectEnd(ctx, id)
 	if err := p.c.ContainerRestart(ctx, id, container.RestartOptions{Timeout: timeout(opts.Timeout)}); err != nil {
 		return fmt.Errorf("podman restart %q: %w", id, err)
 	}
@@ -176,6 +186,7 @@ func (p *Runtime) RestartContainer(ctx context.Context, id string, opts runtime.
 }
 
 func (p *Runtime) DeleteContainer(ctx context.Context, id string, force bool) error {
+	p.expectEnd(ctx, id)
 	if _, err := p.c.ContainerRemove(ctx, id, container.RemoveOptions{Force: force}); err != nil {
 		return fmt.Errorf("podman delete %q: %w", id, err)
 	}

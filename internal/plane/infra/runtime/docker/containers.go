@@ -297,6 +297,12 @@ func (d *Runtime) RestartContainer(ctx context.Context, id string, opts runtime.
 }
 
 func (d *Runtime) DeleteContainer(ctx context.Context, id string, force bool) error {
+	// A forced removal reports no stop, only the death of what still ran.
+	if force {
+		if in, err := d.client.ContainerInspect(ctx, id); err == nil && in.State != nil && in.State.Running {
+			d.asked.Mark(in.ID)
+		}
+	}
 	return d.client.ContainerRemove(ctx, id, container.RemoveOptions{Force: force})
 }
 

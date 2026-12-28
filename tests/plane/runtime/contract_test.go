@@ -101,7 +101,7 @@ func TestContract(t *testing.T) {
 		}
 	}
 	remove := func() {
-		for _, name := range []string{service, "vt-contract-exit", "vt-contract-peer"} {
+		for _, name := range []string{service, "vt-contract-exit", "vt-contract-peer", "vt-contract-oom"} {
 			_ = rt.DeleteContainer(context.WithoutCancel(ctx), name, true)
 		}
 		_ = rt.DeleteNetwork(context.WithoutCancel(ctx), network)
@@ -149,6 +149,7 @@ func TestContract(t *testing.T) {
 	}
 	crash := checkLifecycle(ctx, t, rt)
 	checkEvents(t, seen, peer, crash)
+	checkOOM(ctx, t, rt, seen)
 	checkBuild(ctx, t, rt)
 }
 
@@ -328,9 +329,6 @@ func checkLifecycle(ctx context.Context, t *testing.T, rt runtime.Runtime) strin
 	if err := rt.StopContainer(ctx, service, runtime.StopOptions{Timeout: &stop}); err != nil {
 		t.Errorf("stop: %v", err)
 	}
-	// A start right after takes the mark of the stop away again, which does no
-	// harm: the container runs.
-	time.Sleep(2 * time.Second)
 	if err := rt.StartContainer(ctx, service); err != nil {
 		t.Errorf("start: %v", err)
 	}
@@ -340,6 +338,13 @@ func checkLifecycle(ctx context.Context, t *testing.T, rt runtime.Runtime) strin
 	if err := rt.RestartContainer(ctx, service, runtime.StopOptions{Timeout: &stop}); err != nil {
 		t.Errorf("restart: %v", err)
 	}
+	// Stopped and gone at once, as a redeploy does it.
+	if err := rt.StopContainer(ctx, service, runtime.StopOptions{Timeout: &stop}); err != nil {
+		t.Errorf("stop before delete: %v", err)
+	}
+	if err := rt.StartContainer(ctx, service); err != nil {
+		t.Errorf("start again: %v", err)
+	}
 	if err := rt.DeleteContainer(ctx, service, true); err != nil {
 		t.Errorf("delete: %v", err)
 	}
@@ -348,26 +353,54 @@ func checkLifecycle(ctx context.Context, t *testing.T, rt runtime.Runtime) strin
 
 func checkEvents(t *testing.T, seen <-chan runtime.ContainerEvent, d *runtime.ContainerDetails, crash string) {
 	t.Helper()
-	want := map[string]bool{
-		service + " start": false, service + " die": false, service + " stop": false, service + " destroy": false,
-		d.Name + " die": false, crash + " die": false,
-	}
-	missing := len(want)
-	for timer := time.After(20 * time.Second); missing > 0; {
+	// The service was stopped, restarted, stopped and deleted while running:
+	// each of the four times it died, and each time on request.
+	count := map[string]int{}
+	for quiet := time.After(8 * time.Second); ; {
 		select {
 		case e := <-seen:
-			if e.Name == crash && e.Type == runtime.EventStop {
-				t.Errorf("a crash reports a stop")
-			}
-			key := e.Name + " " + string(e.Type)
-			if found, ok := want[key]; ok && !found {
-				want[key], missing = true, missing-1
-			}
-			if key == d.Name+" die" && (e.Labels["exitCode"] != "7" || e.ContainerID != d.ID) {
+			count[e.Name+" "+string(e.Type)]++
+			if e.Name == d.Name && e.Type == runtime.EventDie && (e.Labels["exitCode"] != "7" || e.ContainerID != d.ID) {
 				t.Errorf("die event: %+v", e)
 			}
+			continue
+		case <-quiet:
+		}
+		break
+	}
+	for key, n := range map[string]int{
+		service + " die": 4, service + " stop": 4, service + " destroy": 1,
+		d.Name + " die": 1, d.Name + " stop": 0, crash + " die": 1, crash + " stop": 0,
+	} {
+		if count[key] != n {
+			t.Errorf("%s: %d events, want %d (all: %v)", key, count[key], n, count)
+		}
+	}
+	if count[service+" start"] == 0 {
+		t.Error("no start event")
+	}
+}
+
+func checkOOM(ctx context.Context, t *testing.T, rt runtime.Runtime, seen <-chan runtime.ContainerEvent) {
+	t.Helper()
+	const name = "vt-contract-oom"
+	err := rt.CreateContainer(ctx, runtime.ContainerSpec{
+		Name: name, Image: image, Network: network, Restart: "no",
+		Args:      []string{"sh", "-c", "sleep 1; tail /dev/zero"},
+		Resources: runtime.Resources{Memory: 16 << 20},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for timer := time.After(30 * time.Second); ; {
+		select {
+		case e := <-seen:
+			if e.Name == name && e.Type == runtime.EventOOM {
+				return
+			}
 		case <-timer:
-			t.Fatalf("events: %v", want)
+			t.Error("running out of memory is not reported")
+			return
 		}
 	}
 }

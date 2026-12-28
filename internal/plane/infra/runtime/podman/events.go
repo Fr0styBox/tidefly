@@ -41,6 +41,8 @@ func (p *Runtime) EventStream(ctx context.Context) (<-chan runtime.ContainerEven
 		}
 		defer func() { _ = stream.Close() }()
 
+		// Containers that announced a restart and have not started since.
+		restarting := map[string]bool{}
 		for {
 			msg, err := stream.Next()
 			if err != nil {
@@ -53,14 +55,7 @@ func (p *Runtime) EventStream(ctx context.Context) (<-chan runtime.ContainerEven
 			if !ok {
 				continue
 			}
-			events := []runtime.ContainerEvent{event}
-			// Podman reports no stop, it only remembers that one was asked for.
-			if event.Type == runtime.EventDie && p.stopped(ctx, msg.Actor.ID) {
-				stop := event
-				stop.Type, stop.Status = runtime.EventStop, runtime.EventToStatus(runtime.EventStop)
-				events = append(events, stop)
-			}
-			for _, e := range events {
+			for _, e := range p.complete(ctx, msg.Actor.ID, event, restarting) {
 				select {
 				case out <- e:
 				case <-ctx.Done():
@@ -73,11 +68,40 @@ func (p *Runtime) EventStream(ctx context.Context) (<-chan runtime.ContainerEven
 	return out, errc
 }
 
-// stopped reports whether the container was stopped or killed by request. A
-// crash leaves no such mark, nor does a container that is gone already.
-func (p *Runtime) stopped(ctx context.Context, id string) bool {
-	in, err := p.inspect(ctx, id)
-	return err == nil && in.State != nil && in.State.StoppedByUser
+// complete adds what Docker reports and Podman does not: that a container ran
+// out of memory, and that its end was asked for.
+func (p *Runtime) complete(
+	ctx context.Context, id string, event runtime.ContainerEvent, restarting map[string]bool,
+) []runtime.ContainerEvent {
+	switch event.Type {
+	case runtime.EventRestart:
+		// A requested restart says so before the container dies, one by the
+		// restart policy only after.
+		restarting[id] = true
+	case runtime.EventStart, runtime.EventDestroy:
+		delete(restarting, id)
+	case runtime.EventDie:
+		asked := p.asked.Take(id) || restarting[id]
+		delete(restarting, id)
+		events := []runtime.ContainerEvent{event}
+		// A container that is gone already tells neither.
+		if in, err := p.inspect(ctx, id); err == nil && in.State != nil {
+			asked = asked || in.State.StoppedByUser
+			if in.State.OOMKilled {
+				events = []runtime.ContainerEvent{as(event, runtime.EventOOM), event}
+			}
+		}
+		if asked {
+			events = append(events, as(event, runtime.EventStop))
+		}
+		return events
+	}
+	return []runtime.ContainerEvent{event}
+}
+
+func as(e runtime.ContainerEvent, kind runtime.ContainerEventType) runtime.ContainerEvent {
+	e.Type, e.Status = kind, runtime.EventToStatus(kind)
+	return e
 }
 
 func containerEvent(msg events.Event) (runtime.ContainerEvent, bool) {
