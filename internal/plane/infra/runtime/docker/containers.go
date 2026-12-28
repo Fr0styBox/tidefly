@@ -177,7 +177,11 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 			proto = "tcp"
 		}
 		cp := nat.Port(fmt.Sprintf("%d/%s", p.ContainerPort, proto))
-		portBindings[cp] = []nat.PortBinding{{HostIP: "0.0.0.0", HostPort: p.HostPort}}
+		host := "0.0.0.0"
+		if p.DualStack {
+			host = ""
+		}
+		portBindings[cp] = []nat.PortBinding{{HostIP: host, HostPort: p.HostPort}}
 		exposedPorts[cp] = struct{}{}
 	}
 

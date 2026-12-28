@@ -200,7 +200,7 @@ func (h *CommandHandler) handleHeal(ctx context.Context, cmdID string, cmd *agen
 	// Wait briefly before restart
 	time.Sleep(2 * time.Second)
 
-	containerID, assignedPort, err := h.rt.Deploy(ctx, cmd.Deploy)
+	containerID, assignedPort, err := h.rt.Recreate(ctx, cmd.Deploy)
 	if err != nil {
 		slog.Error("agent: self-heal failed", "service", cmd.ServiceName, "error", err)
 		_ = h.stream.Send(&agentpb.AgentMessage{
@@ -288,6 +288,12 @@ func (h *CommandHandler) handleRollingUpdate(ctx context.Context, cmdID string, 
 		return
 	}
 
+	// Nothing is removed for an image that cannot be had.
+	if err := h.rt.Refresh(ctx, cmd.Deploy.Image); err != nil {
+		_ = h.sendScaleResult(cmdID, false, 0, nil, err.Error())
+		return
+	}
+
 	updated := 0
 	var assignedPorts []int32
 	for _, ct := range containers {
@@ -300,7 +306,7 @@ func (h *CommandHandler) handleRollingUpdate(ctx context.Context, cmdID string, 
 		if len(containers) > 1 {
 			deployCmd.ServiceName = fmt.Sprintf("%s-%d", cmd.ServiceName, updated+1)
 		}
-		_, assignedPort, err := h.rt.Deploy(ctx, deployCmd)
+		_, assignedPort, err := h.rt.Recreate(ctx, deployCmd)
 		if err != nil {
 			slog.Error("agent: rolling update failed", "service", cmd.ServiceName, "error", err)
 			_ = h.sendScaleResult(cmdID, false, int32(updated), assignedPorts, err.Error())
@@ -315,7 +321,7 @@ func (h *CommandHandler) handleRollingUpdate(ctx context.Context, cmdID string, 
 	for updated < int(cmd.Replicas) {
 		deployCmd := cmd.Deploy
 		deployCmd.ServiceName = fmt.Sprintf("%s-%d", cmd.ServiceName, updated+1)
-		_, assignedPort, err := h.rt.Deploy(ctx, deployCmd)
+		_, assignedPort, err := h.rt.Recreate(ctx, deployCmd)
 		if err != nil {
 			_ = h.sendScaleResult(cmdID, false, int32(updated), assignedPorts, err.Error())
 			return
@@ -344,7 +350,7 @@ func (h *CommandHandler) handleAutoscale(ctx context.Context, cmdID string, cmd 
 			deployCmd := cmd.Deploy
 			deployCmd.ServiceName = fmt.Sprintf("%s-%d", cmd.ServiceName, i)
 			deployCmd.Labels["tidefly.replica"] = fmt.Sprintf("%d", i)
-			_, assignedPort, err := h.rt.Deploy(ctx, deployCmd)
+			_, assignedPort, err := h.rt.Recreate(ctx, deployCmd)
 			if err != nil {
 				slog.Error("agent: autoscale up failed", "service", cmd.ServiceName, "replica", i, "error", err)
 				_ = h.sendScaleResult(cmdID, false, int32(i-1), assignedPorts, err.Error())

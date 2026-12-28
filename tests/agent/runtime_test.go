@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/agent/agent"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/docker"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/podman"
 	agentpb "github.com/codifystudios/tidefly/internal/proto"
 )
 
@@ -37,7 +40,12 @@ func TestDeploy(t *testing.T) {
 		Labels:      map[string]string{"tidefly.service-id": "vt-1"},
 		Volumes:     []*agentpb.VolumeMount{{Source: "vt-agent-data", Target: "/data"}},
 	}
-	t.Cleanup(func() { _ = rt.RemoveContainer(context.WithoutCancel(ctx), name, true) })
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(ctx)
+		_ = rt.RemoveContainer(ctx, name, true)
+		_ = runtimeOf(t, kind).DeleteNetwork(ctx, cmd.Network)
+		_ = runtimeOf(t, kind).DeleteVolume(ctx, "vt-agent-data")
+	})
 
 	first, port, err := rt.Deploy(ctx, cmd)
 	if err != nil || first == "" || port == 0 {
@@ -71,14 +79,23 @@ func TestDeploy(t *testing.T) {
 		t.Errorf("logs: %q", lines)
 	}
 
-	for what, do := range map[string]func() error{
-		"stop":    func() error { return rt.StopContainer(ctx, second, 1) },
-		"start":   func() error { return rt.StartContainer(ctx, second) },
-		"restart": func() error { return rt.RestartContainer(ctx, second) },
+	for i, do := range []func() error{
+		func() error { return rt.StopContainer(ctx, second, 1) },
+		func() error { return rt.StartContainer(ctx, second) },
+		func() error { return rt.RestartContainer(ctx, second) },
 	} {
 		if err := do(); err != nil {
-			t.Errorf("%s: %v", what, err)
+			t.Errorf("step %d: %v", i, err)
 		}
+	}
+
+	// Healing does not ask the registry.
+	local := &agentpb.CmdDeploy{
+		ProjectId: "vt-p", ServiceName: "vt-agent", Network: cmd.Network, Image: "localhost/vt-no-registry:latest",
+		Labels: cmd.Labels,
+	}
+	if _, _, err := rt.Recreate(ctx, local); err == nil {
+		t.Error("an image that is nowhere starts")
 	}
 
 	taken := &agentpb.CmdDeploy{
@@ -95,4 +112,22 @@ func TestDeploy(t *testing.T) {
 	if list, _ := rt.ListServiceContainers(ctx, "vt-agent"); len(list) != 0 {
 		t.Errorf("left: %v", list)
 	}
+}
+
+// runtimeOf cleans up what the agent has no command for.
+func runtimeOf(t *testing.T, kind string) runtime.Runtime {
+	t.Helper()
+	var (
+		rt  runtime.Runtime
+		err error
+	)
+	if kind == "podman" {
+		rt, err = podman.New(os.Getenv("TEST_RUNTIME_SOCKET"), nil)
+	} else {
+		rt, err = docker.New(os.Getenv("TEST_RUNTIME_SOCKET"), nil)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rt
 }

@@ -97,6 +97,8 @@ type PortBinding struct {
 	HostPort      string // e.g. "5432"
 	ContainerPort int
 	Protocol      string // "tcp" | "udp"
+	// DualStack publishes on IPv6 as well, which Podman does in any case.
+	DualStack bool
 }
 
 type VolumeMount struct {

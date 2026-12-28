@@ -183,13 +183,27 @@ func (r *RuntimeClient) StreamLogs(
 	return ch, nil
 }
 
-// Deploy replaces the container of a service and returns its ID and the host
-// port of its first port.
-func (r *RuntimeClient) Deploy(ctx context.Context, cmd *agentpb.CmdDeploy) (string, int32, error) {
-	// A tag such as latest may have moved since the last deploy.
-	if err := r.rt.RefreshImage(ctx, cmd.Image); err != nil {
-		return "", 0, fmt.Errorf("pull image %s: %w", cmd.Image, err)
+// Refresh pulls the image even if it is there, as a tag such as latest may have
+// moved. It comes before anything is removed.
+func (r *RuntimeClient) Refresh(ctx context.Context, image string) error {
+	if err := r.rt.RefreshImage(ctx, image); err != nil {
+		return fmt.Errorf("pull image %s: %w", image, err)
 	}
+	return nil
+}
+
+// Deploy brings a service up with the newest image of its tag.
+func (r *RuntimeClient) Deploy(ctx context.Context, cmd *agentpb.CmdDeploy) (string, int32, error) {
+	if err := r.Refresh(ctx, cmd.Image); err != nil {
+		return "", 0, err
+	}
+	return r.Recreate(ctx, cmd)
+}
+
+// Recreate replaces the container of a service with the image the worker has,
+// and returns its ID and the host port of its first port. Healing and scaling
+// must not wait for a registry nor change the version.
+func (r *RuntimeClient) Recreate(ctx context.Context, cmd *agentpb.CmdDeploy) (string, int32, error) {
 	spec := containerSpec(cmd)
 	if err := r.ensureNetwork(ctx, spec.Network); err != nil {
 		return "", 0, fmt.Errorf("ensure network %q: %w", spec.Network, err)
@@ -234,6 +248,8 @@ func containerSpec(cmd *agentpb.CmdDeploy) runtime.ContainerSpec {
 		}
 		spec.Ports = append(spec.Ports, runtime.PortBinding{
 			HostPort: host, ContainerPort: int(p.ContainerPort), Protocol: p.Protocol,
+			// A plane may reach the worker over IPv6.
+			DualStack: true,
 		})
 	}
 	for _, v := range cmd.Volumes {
