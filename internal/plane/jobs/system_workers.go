@@ -243,20 +243,3 @@ func (w *RuntimeHealthWorker) Work(ctx context.Context, _ *river.Job[RuntimeHeal
 }
 
 // ── Webhook update helpers ────────────────────────────────────────────────────
-
-func MarkUpdateAvailableByTemplateSlug(ctx context.Context, db *gorm.DB, slug string) (int64, error) {
-	r := db.WithContext(ctx).Model(&models.Service{}).
-		Where("template_slug = ? AND status = ?", slug, models.ServiceStatusRunning).
-		Updates(map[string]any{"update_available": true, "update_source": models.UpdateSourceTemplate})
-	return r.RowsAffected, r.Error
-}
-
-func MarkUpdateAvailableByServiceID(ctx context.Context, db *gorm.DB, serviceID string) error {
-	return db.WithContext(ctx).Model(&models.Service{}).Where("id = ?", serviceID).
-		Updates(map[string]any{"update_available": true, "update_source": models.UpdateSourceGit}).Error
-}
-
-func ResetUpdateAvailable(ctx context.Context, db *gorm.DB, serviceID string) error {
-	return db.WithContext(ctx).Model(&models.Service{}).Where("id = ?", serviceID).
-		Updates(map[string]any{"update_available": false, "update_source": ""}).Error
-}

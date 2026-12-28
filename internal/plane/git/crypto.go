@@ -12,29 +12,6 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-const (
-	argon2Time    = 1
-	argon2Memory  = 64 * 1024 // 64 MB
-	argon2Threads = 4
-	argon2KeyLen  = 32
-	saltLen       = 16
-)
-
-// HashSecret hashes a secret using Argon2id.
-// Used for verification only — the hash cannot be reversed.
-func HashSecret(secret string) (string, error) {
-	salt := make([]byte, saltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return "", fmt.Errorf("generating salt: %w", err)
-	}
-
-	hash := argon2.IDKey([]byte(secret), salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)
-
-	// Format: base64(salt)$base64(hash)
-	encoded := base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(hash)
-	return encoded, nil
-}
-
 // EncryptSecret encrypts a secret using AES-256-GCM with the app key.
 // The encrypted value can be decrypted later for use in API calls.
 func EncryptSecret(secret, appKey string) (string, error) {

@@ -40,7 +40,7 @@ func TestManifestServicesAreStoredUnderTheirName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := manifest.NewManager(db, nil, queue, nil, nil, nil, nil)
+	m := manifest.NewManager(db, queue, nil, nil, nil, nil)
 
 	// An earlier version stored these without a name.
 	nameless := &models.Service{ID: uuid.New(), ManifestService: true, Status: models.ServiceStatusFailed}

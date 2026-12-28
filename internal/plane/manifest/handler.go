@@ -1,7 +1,6 @@
 package manifest
 
 import (
-	"github.com/codifystudios/tidefly/internal/plane/deploy"
 	"github.com/codifystudios/tidefly/internal/plane/git"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
@@ -22,7 +21,6 @@ type Handler struct {
 
 func NewHandler(
 	db *gorm.DB,
-	deployer *deploy.Deployer,
 	queue *river.Client[pgx.Tx],
 	log *applogger.Logger,
 	gitSvc *git.Service,
@@ -31,7 +29,7 @@ func NewHandler(
 	ingressAdapter ingress.Adapter,
 ) *Handler {
 	return &Handler{
-		mgr:          NewManager(db, deployer, queue, log, gitSvc, rt, ingressAdapter),
+		mgr:          NewManager(db, queue, log, gitSvc, rt, ingressAdapter),
 		db:           db,
 		integrations: git.NewStore(db),
 		log:          log,

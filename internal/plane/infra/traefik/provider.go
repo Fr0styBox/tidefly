@@ -384,14 +384,6 @@ func (p *Provider) Handler() http.HandlerFunc {
 	}
 }
 
-// Domain generates a subdomain for a service.
-func Domain(cfg config.TraefikConfig, name string) string {
-	if !cfg.Enabled || cfg.BaseDomain == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s.%s", sanitize(name), cfg.BaseDomain)
-}
-
 var nonAlphanumDash = regexp.MustCompile(`[^a-z0-9-]+`)
 
 func sanitize(s string) string {

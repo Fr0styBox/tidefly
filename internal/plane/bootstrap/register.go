@@ -17,7 +17,6 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/backup"
 	"github.com/codifystudios/tidefly/internal/plane/container"
 	"github.com/codifystudios/tidefly/internal/plane/dashboard"
-	"github.com/codifystudios/tidefly/internal/plane/deploy"
 	"github.com/codifystudios/tidefly/internal/plane/events"
 	"github.com/codifystudios/tidefly/internal/plane/git"
 	"github.com/codifystudios/tidefly/internal/plane/image"
@@ -77,8 +76,6 @@ func Register(
 	ingressAdapter ingress.Adapter,
 	baseDomain string,
 ) {
-	deployer := deploy.New(rt, db)
-
 	access.SetUserReader(func(ctx context.Context) *access.UserInfo {
 		u := middleware2.UserFromHumaCtx(ctx)
 		if u == nil {
@@ -119,8 +116,8 @@ func Register(
 	notification.NewHandler(notifSvc).RegisterRoutes(api, adminMw)
 	project.NewHandler(db, rt, log).RegisterRoutes(api, mw, adminMw)
 	template.NewHandler(templateLoader).RegisterRoutes(api, mw)
-	volume.NewHandler(rt, deployer, db, log, bus).RegisterRoutes(api, mw, adminMw)
-	manifest.NewHandler(db, deployer, riverClient, log, gitSvc, templateLoader, rt, ingressAdapter).RegisterRoutes(api, mw)
+	volume.NewHandler(rt, db, log, bus).RegisterRoutes(api, mw, adminMw)
+	manifest.NewHandler(db, riverClient, log, gitSvc, templateLoader, rt, ingressAdapter).RegisterRoutes(api, mw)
 	dashboard.NewHandler(rt, db, log, notifSvc, metricsReg).RegisterRoutes(api, mw)
 
 	// ── REST + SSE ────────────────────────────────────────────────────────────

@@ -45,8 +45,6 @@ func NewStore(db *gorm.DB) *Store {
 	return &Store{db: db}
 }
 
-func (s *Store) DB() *gorm.DB { return s.db }
-
 // AllowedNetworks returns the Docker network names visible to a user
 // based on their project memberships.
 func (s *Store) AllowedNetworks(userID string) (map[string]struct{}, error) {
@@ -72,16 +70,6 @@ func (s *Store) AllowedNetworks(userID string) (map[string]struct{}, error) {
 		}
 	}
 	return nets, nil
-}
-
-// NetworkAllowed returns true if any of the given networks are in the allowed set.
-func NetworkAllowed(networks []string, allowed map[string]struct{}) bool {
-	for _, n := range networks {
-		if _, ok := allowed[n]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 // ── Container access ──────────────────────────────────────────────────────────

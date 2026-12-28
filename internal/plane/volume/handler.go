@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/codifystudios/tidefly/internal/plane/access"
-	"github.com/codifystudios/tidefly/internal/plane/deploy"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
@@ -14,16 +13,15 @@ import (
 )
 
 type Handler struct {
-	runtime  runtime.Runtime
-	deployer *deploy.Deployer
-	log      *logger.Logger
-	db       *gorm.DB
-	bus      *eventbus.Bus
-	access   *access.Store
+	runtime runtime.Runtime
+	log     *logger.Logger
+	db      *gorm.DB
+	bus     *eventbus.Bus
+	access  *access.Store
 }
 
-func NewHandler(rt runtime.Runtime, deployer *deploy.Deployer, db *gorm.DB, log *logger.Logger, bus *eventbus.Bus) *Handler {
-	return &Handler{runtime: rt, deployer: deployer, log: log, db: db, bus: bus, access: access.NewStore(db)}
+func NewHandler(rt runtime.Runtime, db *gorm.DB, log *logger.Logger, bus *eventbus.Bus) *Handler {
+	return &Handler{runtime: rt, log: log, db: db, bus: bus, access: access.NewStore(db)}
 }
 
 type containerRef struct {

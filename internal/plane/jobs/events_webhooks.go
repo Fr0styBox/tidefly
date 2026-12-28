@@ -10,7 +10,6 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
-	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 )
 
@@ -217,36 +216,3 @@ type WebhookArgs struct {
 }
 
 func (WebhookArgs) Kind() string { return "webhook:deploy" }
-
-func EnqueueWebhook(ctx context.Context, client *river.Client[pgx.Tx], webhookID, deliveryID, branch, tag, commit string) error {
-	args := WebhookArgs{WebhookID: webhookID, DeliveryID: deliveryID}
-	args.Payload.Branch = branch
-	args.Payload.Tag = tag
-	args.Payload.Commit = commit
-	_, err := client.Insert(ctx, args, &river.InsertOpts{Queue: queueDefault})
-	return err
-}
-
-func EnqueueDeploy(ctx context.Context, client *river.Client[pgx.Tx], args DeployArgs) error {
-	_, err := client.Insert(ctx, args, &river.InsertOpts{Queue: queueCritical})
-	return err
-}
-
-func EnqueueRedeploy(ctx context.Context, client *river.Client[pgx.Tx], serviceID, imageOverride string) error {
-	_, err := client.Insert(ctx, RedeployArgs{
-		ServiceID:     serviceID,
-		ImageOverride: imageOverride,
-	}, &river.InsertOpts{Queue: queueCritical})
-	return err
-}
-
-func EnqueueDelete(ctx context.Context, client *river.Client[pgx.Tx], serviceID string) error {
-	_, err := client.Insert(ctx, DeleteArgs{ServiceID: serviceID}, &river.InsertOpts{Queue: queueDefault})
-	return err
-}
-
-func EnqueueCleanup(ctx context.Context, client *river.Client[pgx.Tx], serviceName string, images, volumes []string) error {
-	_, err := client.Insert(ctx, CleanupArgs{ServiceName: serviceName, Images: images, Volumes: volumes},
-		&river.InsertOpts{Queue: queueLow})
-	return err
-}

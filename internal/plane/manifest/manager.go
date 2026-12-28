@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/codifystudios/tidefly/internal/plane/deploy"
 	"github.com/codifystudios/tidefly/internal/plane/git"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
@@ -116,25 +115,23 @@ type DriftView struct {
 }
 
 type Manager struct {
-	db       *gorm.DB
-	deployer *deploy.Deployer
-	queue    *river.Client[pgx.Tx]
-	log      *applogger.Logger
-	gitSvc   *git.Service
-	rt       runtime.Runtime
-	ingress  ingress.Adapter
+	db      *gorm.DB
+	queue   *river.Client[pgx.Tx]
+	log     *applogger.Logger
+	gitSvc  *git.Service
+	rt      runtime.Runtime
+	ingress ingress.Adapter
 }
 
 func NewManager(
 	db *gorm.DB,
-	deployer *deploy.Deployer,
 	q *river.Client[pgx.Tx],
 	log *applogger.Logger,
 	gitSvc *git.Service,
 	rt runtime.Runtime,
 	ingressAdapter ingress.Adapter,
 ) *Manager {
-	return &Manager{db: db, deployer: deployer, queue: q, log: log, gitSvc: gitSvc, rt: rt, ingress: ingressAdapter}
+	return &Manager{db: db, queue: q, log: log, gitSvc: gitSvc, rt: rt, ingress: ingressAdapter}
 }
 
 func (m *Manager) BuildView(ctx context.Context, svc *models.Service) (rv *RuntimeView, dv *DriftView) {

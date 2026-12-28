@@ -38,8 +38,6 @@ type Payload struct {
 	RawBody   []byte
 }
 
-func (p *Payload) IsPush() bool { return p.EventType == eventPush }
-func (p *Payload) IsTag() bool  { return p.EventType == eventTag }
 func (p *Payload) IsPing() bool { return p.EventType == eventPing }
 
 func VerifyAndParse(r *http.Request, provider Provider, secret string) (*Payload, error) {

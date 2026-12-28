@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/models"
@@ -47,14 +46,6 @@ func (s *Store) FindByIDWithProjects(id string) (*models.User, error) {
 	return &u, nil
 }
 
-func (s *Store) List() ([]models.User, error) {
-	var users []models.User
-	if err := s.db.Preload("ProjectMembers").Find(&users).Error; err != nil {
-		return nil, fmt.Errorf("list users: %w", err)
-	}
-	return users, nil
-}
-
 func (s *Store) Count() (int64, error) {
 	var count int64
 	if err := s.db.Model(&models.User{}).Count(&count).Error; err != nil {
@@ -72,20 +63,6 @@ func (s *Store) Create(u *models.User) error {
 	return nil
 }
 
-func (s *Store) Save(u *models.User) error {
-	if err := s.db.Save(u).Error; err != nil {
-		return fmt.Errorf("save user: %w", err)
-	}
-	return nil
-}
-
-func (s *Store) Delete(id string) error {
-	if err := s.db.Delete(&models.User{}, "id = ?", id).Error; err != nil {
-		return fmt.Errorf("delete user: %w", err)
-	}
-	return nil
-}
-
 func (s *Store) UpdatePassword(u *models.User, hash string, forceChange bool) error {
 	return s.db.Model(u).Updates(map[string]any{
 		"password":              hash,
@@ -94,31 +71,3 @@ func (s *Store) UpdatePassword(u *models.User, hash string, forceChange bool) er
 }
 
 // ── Project membership ────────────────────────────────────────────────────────
-
-func (s *Store) ValidateProjectIDs(projectIDs []string) (bool, error) {
-	var count int64
-	if err := s.db.Model(&models.Project{}).Where("id IN ?", projectIDs).Count(&count).Error; err != nil {
-		return false, err
-	}
-	return int(count) == len(projectIDs), nil
-}
-
-func (s *Store) SetProjectMembers(userID string, projectIDs []string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&models.ProjectMember{}, "user_id = ?", userID).Error; err != nil {
-			return err
-		}
-		for _, pid := range projectIDs {
-			pm := models.ProjectMember{
-				ID:        uuid.New().String(),
-				UserID:    userID,
-				ProjectID: pid,
-				Role:      models.RoleMember,
-			}
-			if err := tx.Create(&pm).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}

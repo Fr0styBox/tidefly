@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 	"golang.org/x/crypto/argon2"
 	"gorm.io/gorm"
 )
@@ -176,23 +175,6 @@ func GenerateRefreshToken() (string, error) {
 		return "", fmt.Errorf("generating refresh token: %w", err)
 	}
 	return refreshPrefix + base64.URLEncoding.EncodeToString(b), nil
-}
-
-func GenerateWorkerRegistrationToken() (string, error) {
-	id := uuid.New().String()
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("tfy_reg_%s_%s", id[:8], base64.URLEncoding.EncodeToString(b)[:16]), nil
-}
-
-func GenerateAPIToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("tfy_%s", base64.URLEncoding.EncodeToString(b)), nil
 }
 
 // ── TokenStore — PostgreSQL backed ───────────────────────────────────────────

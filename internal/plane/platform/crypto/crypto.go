@@ -85,15 +85,6 @@ func DecryptString(key []byte, encoded string) (string, error) {
 	return string(b), nil
 }
 
-// GenerateKey generates a cryptographically secure 32-byte AES key.
-func GenerateKey() ([]byte, error) {
-	key := make([]byte, 32)
-	if _, err := io.ReadFull(rand.Reader, key); err != nil {
-		return nil, fmt.Errorf("crypto: generate key: %w", err)
-	}
-	return key, nil
-}
-
 // KeyFromBase64 decodes a base64-encoded key from an environment variable value.
 // Use this to load TIDEFLY_ENCRYPTION_KEY from config.
 func KeyFromBase64(encoded string) ([]byte, error) {
@@ -105,9 +96,4 @@ func KeyFromBase64(encoded string) ([]byte, error) {
 		return nil, fmt.Errorf("crypto: key must be 32 bytes after decode, got %d", len(key))
 	}
 	return key, nil
-}
-
-// KeyToBase64 encodes a key to base64 for storage in env/config.
-func KeyToBase64(key []byte) string {
-	return base64.StdEncoding.EncodeToString(key)
 }
