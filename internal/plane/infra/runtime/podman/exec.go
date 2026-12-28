@@ -3,44 +3,34 @@ package podman
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+
+	"github.com/codifystudios/podkit/api/types/exec"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
 func (p *Runtime) ExecAttach(ctx context.Context, containerID string, ws runtime.ExecConn) error {
-	shell := p.detectShell(ctx, containerID)
-
-	execBody := map[string]any{
-		"AttachStdin":  true,
-		"AttachStdout": true,
-		"AttachStderr": true,
-		"Tty":          true,
-		"Cmd":          []string{shell},
+	shell := "/bin/sh"
+	if p.canExec(ctx, containerID, "/bin/bash") {
+		shell = "/bin/bash"
 	}
-	code, respBody, err := p.c.post(ctx, "/libpod/containers/"+escPath(containerID)+"/exec", nil, execBody)
+
+	id, err := p.c.ExecCreate(ctx, containerID, exec.CreateOptions{
+		AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: true, Cmd: []string{shell},
+	})
 	if err != nil {
 		return fmt.Errorf("podman exec create: %w", err)
 	}
-	if code != 201 {
-		return fmt.Errorf("podman exec create: status %d", code)
-	}
-
-	var createResult struct {
-		ID string `json:"Id"`
-	}
-	if err := json.Unmarshal(respBody, &createResult); err != nil {
-		return fmt.Errorf("podman exec create: decode ID: %w", err)
-	}
-	execID := createResult.ID
 
 	shellInfo, _ := json.Marshal(runtime.ExecMessage{Type: "shell", Data: shell})
 	_ = ws.WriteMessage(runtime.WSText, shellInfo)
 
-	conn, err := p.c.hijack(ctx, "/libpod/exec/"+execID+"/start", `{"Detach":false,"Tty":true,"h":24,"w":80}`)
+	conn, err := p.c.ExecAttach(ctx, id, exec.StartOptions{Tty: true, Height: 24, Width: 80})
 	if err != nil {
-		return fmt.Errorf("podman exec start hijack: %w", err)
+		return fmt.Errorf("podman exec start: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
 
@@ -51,17 +41,16 @@ func (p *Runtime) ExecAttach(ctx context.Context, containerID string, ws runtime
 		for {
 			n, readErr := conn.Read(buf)
 			if n > 0 {
-				msg := runtime.ExecMessage{Type: "output", Data: string(buf[:n])}
-				data, _ := json.Marshal(msg)
+				data, _ := json.Marshal(runtime.ExecMessage{Type: "output", Data: string(buf[:n])})
 				if sendErr := ws.WriteMessage(runtime.WSText, data); sendErr != nil {
 					errCh <- sendErr
 					return
 				}
 			}
 			if readErr != nil {
-				if readErr == io.EOF {
-					exitMsg, _ := json.Marshal(runtime.ExecMessage{Type: "exit"})
-					_ = ws.WriteMessage(runtime.WSText, exitMsg)
+				if errors.Is(readErr, io.EOF) {
+					exit, _ := json.Marshal(runtime.ExecMessage{Type: "exit"})
+					_ = ws.WriteMessage(runtime.WSText, exit)
 				}
 				errCh <- readErr
 				return
@@ -91,8 +80,7 @@ func (p *Runtime) ExecAttach(ctx context.Context, containerID string, ws runtime
 				}
 			case "resize":
 				if msg.Cols > 0 && msg.Rows > 0 {
-					resizeBody := fmt.Sprintf(`{"h":%d,"w":%d}`, msg.Rows, msg.Cols)
-					_, _, _ = p.c.post(ctx, "/libpod/exec/"+execID+"/resize", nil, json.RawMessage(resizeBody))
+					_ = p.c.ExecResize(ctx, id, exec.ResizeOptions{Height: uint16(msg.Rows), Width: uint16(msg.Cols)})
 				}
 			case "close":
 				errCh <- nil
@@ -103,42 +91,25 @@ func (p *Runtime) ExecAttach(ctx context.Context, containerID string, ws runtime
 
 	select {
 	case <-ctx.Done():
-	case <-errCh: //nolint:errcheck
+	case <-errCh: //nolint:errcheck // any end of either side ends the session
 	}
 	return nil
 }
 
-func (p *Runtime) detectShell(ctx context.Context, containerID string) string {
-	if p.canExec(ctx, containerID, "/bin/bash") {
-		return "/bin/bash"
-	}
-	return "/bin/sh"
-}
-func (p *Runtime) canExec(ctx context.Context, containerID string, binary string) bool {
-	execBody := map[string]any{
-		"AttachStdout": true,
-		"AttachStderr": true,
-		"Tty":          false,
-		"Cmd":          []string{binary, "--version"},
-	}
-	code, respBody, err := p.c.post(ctx, "/libpod/containers/"+escPath(containerID)+"/exec", nil, execBody)
-	if err != nil || code != 201 {
+func (p *Runtime) canExec(ctx context.Context, containerID, binary string) bool {
+	id, err := p.c.ExecCreate(ctx, containerID, exec.CreateOptions{
+		AttachStdout: true, AttachStderr: true, Cmd: []string{binary, "-c", "exit 0"},
+	})
+	if err != nil {
 		return false
 	}
-	var result struct {
-		ID string `json:"Id"`
-	}
-	if err := json.Unmarshal(respBody, &result); err != nil {
+	conn, err := p.c.ExecAttach(ctx, id, exec.StartOptions{})
+	if err != nil {
 		return false
 	}
-	startBody := map[string]any{"Detach": false, "Tty": false}
-	_, _, _ = p.c.post(ctx, "/libpod/exec/"+result.ID+"/start", nil, startBody)
-	var session struct {
-		ExitCode int `json:"ExitCode"`
-	}
-	inspCode, err := p.c.getJSON(ctx, "/libpod/exec/"+result.ID+"/json", nil, &session)
-	if err != nil || inspCode != 200 {
-		return false
-	}
-	return session.ExitCode != 126 && session.ExitCode != 127
+	// The exit code is set once the output has ended.
+	_, _ = io.Copy(io.Discard, conn)
+	_ = conn.Close()
+	session, err := p.c.ExecInspect(ctx, id)
+	return err == nil && session.ExitCode == 0
 }

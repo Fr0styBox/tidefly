@@ -2,9 +2,7 @@
 package docker
 
 import (
-	"context"
 	"fmt"
-	"io"
 
 	"github.com/docker/docker/client"
 	"gorm.io/gorm"
@@ -27,25 +25,4 @@ func New(socketPath string, db *gorm.DB) (*Runtime, error) {
 		return nil, fmt.Errorf("docker client: %w", err)
 	}
 	return &Runtime{client: c, db: db}, nil
-}
-
-func (d *Runtime) ContainerStats(ctx context.Context, id string) (io.ReadCloser, error) {
-	resp, err := d.client.ContainerStats(ctx, id, true)
-	if err != nil {
-		return nil, fmt.Errorf("docker stats: %w", err)
-	}
-	return resp.Body, nil
-}
-
-// DockerStats — a subset of the full Docker stats JSON, with some fields converted to more convenient units.
-type DockerStats struct {
-	CPUPercent   float64 `json:"cpu_percent"`
-	MemUsageMB   float64 `json:"mem_usage_mb"`
-	MemLimitMB   float64 `json:"mem_limit_mb"`
-	MemPercent   float64 `json:"mem_percent"`
-	NetworkRxMB  float64 `json:"network_rx_mb"`
-	NetworkTxMB  float64 `json:"network_tx_mb"`
-	BlockReadMB  float64 `json:"block_read_mb"`
-	BlockWriteMB float64 `json:"block_write_mb"`
-	PIDs         uint64  `json:"pids"`
 }

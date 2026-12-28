@@ -1,130 +1,77 @@
 package podman
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"net/url"
+	"io"
 	"strings"
-	"time"
+
+	"github.com/codifystudios/podkit/api/types/container"
+	"github.com/codifystudios/podkit/api/types/image"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
-func (p *Runtime) ListImages(ctx context.Context) ([]runtime.Image, error) {
-	internalImageIDs, err := p.internalImageIDs(ctx)
+// PullImage fetches the image unless it is there already.
+func (p *Runtime) PullImage(ctx context.Context, ref string) error {
+	img := qualifyImage(ref)
+	if ok, err := p.c.ImageExists(ctx, img); err == nil && ok {
+		return nil
+	}
+	stream, err := p.c.ImagePull(ctx, img, image.PullOptions{})
 	if err != nil {
-		// Non-fatal — worst case we show internal images
-		internalImageIDs = map[string]struct{}{}
+		return fmt.Errorf("podman pull image %q: %w", img, err)
 	}
-
-	var raw []struct {
-		ID       *string  `json:"Id"`
-		RepoTags []string `json:"RepoTags"`
-		Size     *int64   `json:"Size"`
-		Created  *int64   `json:"Created"`
+	defer func() { _ = stream.Close() }()
+	for {
+		if _, err := stream.Next(); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("podman pull image %q: %w", img, err)
+		}
 	}
+}
 
-	code, err := p.c.getJSON(ctx, "/libpod/images/json", nil, &raw)
+func (p *Runtime) ListImages(ctx context.Context) ([]runtime.Image, error) {
+	list, err := p.c.ImageList(ctx, image.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("podman list images: %w", err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("podman list images: status %d", code)
-	}
-
-	result := make([]runtime.Image, 0, len(raw))
-	for _, img := range raw {
-		tags := img.RepoTags
-		if !podmanHasRealTag(tags) {
+	internal := p.internalImageIDs(ctx)
+	result := make([]runtime.Image, 0, len(list))
+	for _, img := range list {
+		id := shortID(img.ID)
+		if !hasRealTag(img.RepoTags) || internal[id] {
 			continue
 		}
-
-		id := derefStr(img.ID)
-		id = stripSHA(id)
-
-		if _, internal := internalImageIDs[id]; internal {
-			continue
-		}
-
-		var created time.Time
-		if img.Created != nil {
-			created = time.Unix(*img.Created, 0)
-		}
-
-		size := int64(0)
-		if img.Size != nil {
-			size = *img.Size
-		}
-
-		result = append(
-			result, runtime.Image{
-				ID:      id,
-				Tags:    tags,
-				Size:    size,
-				Created: created,
-			},
-		)
+		result = append(result, runtime.Image{ID: id, Tags: img.RepoTags, Size: img.Size, Created: img.Created.Time})
 	}
 	return result, nil
 }
 
-func (p *Runtime) internalImageIDs(ctx context.Context) (map[string]struct{}, error) {
-	var raw []struct {
-		ImageID string            `json:"ImageID"`
-		Labels  map[string]string `json:"Labels"`
-	}
-
-	q := url.Values{}
-	q.Set("all", "true")
-
-	code, err := p.c.getJSON(ctx, "/libpod/containers/json", q, &raw)
+// internalImageIDs names the images only internal containers use. On failure
+// they show up in the list, which does no harm.
+func (p *Runtime) internalImageIDs(ctx context.Context) map[string]bool {
+	list, err := p.c.ContainerList(ctx, container.ListOptions{All: true})
 	if err != nil {
-		return nil, err
+		return nil
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("status %d", code)
+	internal := map[string]bool{}
+	for _, c := range list {
+		id := shortID(c.ImageID)
+		is := c.Labels[runtime.LabelInternal] == runtime.LabelTrue
+		if before, seen := internal[id]; seen {
+			is = is && before
+		}
+		internal[id] = is
 	}
-
-	type counts struct{ total, internal int }
-	usage := map[string]*counts{}
-
-	for _, c := range raw {
-		imgID := stripSHA(c.ImageID)
-		if imgID == "" {
-			continue
-		}
-		if usage[imgID] == nil {
-			usage[imgID] = &counts{}
-		}
-		usage[imgID].total++
-		if c.Labels[runtime.LabelInternal] == runtime.LabelTrue {
-			usage[imgID].internal++
-		}
-	}
-
-	result := make(map[string]struct{})
-	for imgID, cnt := range usage {
-		if cnt.total > 0 && cnt.total == cnt.internal {
-			result[imgID] = struct{}{}
-		}
-	}
-	return result, nil
+	return internal
 }
 
-func (p *Runtime) DeleteImage(ctx context.Context, id string, force bool) error {
-	q := url.Values{}
-	q.Set("force", fmt.Sprintf("%v", force))
-	code, err := p.c.delete(ctx, "/libpod/images/"+escPath(id), q)
-	if err != nil {
-		return fmt.Errorf("podman delete image %q: %w", id, err)
-	}
-	if code != 200 && code != 204 {
-		return fmt.Errorf("podman delete image %q: status %d", id, code)
-	}
-	return nil
-}
-
-func podmanHasRealTag(tags []string) bool {
+func hasRealTag(tags []string) bool {
 	for _, t := range tags {
 		if t != "" && !strings.Contains(t, "<none>") {
 			return true
@@ -133,24 +80,83 @@ func podmanHasRealTag(tags []string) bool {
 	return false
 }
 
-func (p *Runtime) InspectImage(ctx context.Context, tag string) (*runtime.ImageInspect, error) {
-	var raw struct {
-		Config *struct {
-			Cmd        []string `json:"Cmd"`
-			Entrypoint []string `json:"Entrypoint"`
-		} `json:"Config"`
+func (p *Runtime) DeleteImage(ctx context.Context, id string, force bool) error {
+	if _, err := p.c.ImageRemove(ctx, id, image.RemoveOptions{Force: force}); err != nil {
+		return fmt.Errorf("podman delete image %q: %w", id, err)
 	}
-	code, err := p.c.getJSON(ctx, "/libpod/images/"+escPath(tag)+"/json", nil, &raw)
+	return nil
+}
+
+func (p *Runtime) InspectImage(ctx context.Context, tag string) (*runtime.ImageInspect, error) {
+	in, err := p.c.ImageInspect(ctx, tag)
 	if err != nil {
 		return nil, fmt.Errorf("podman inspect image %q: %w", tag, err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("podman inspect image %q: status %d", tag, code)
-	}
 	result := &runtime.ImageInspect{}
-	if raw.Config != nil {
-		result.Cmd = raw.Config.Cmd
-		result.Entrypoint = raw.Config.Entrypoint
+	if in.Config != nil {
+		result.Cmd, result.Entrypoint = in.Config.Cmd, in.Config.Entrypoint
 	}
 	return result, nil
+}
+
+func (p *Runtime) BuildImage(ctx context.Context, tag string, dockerfile string) error {
+	dockerfile = qualifyDockerfile(dockerfile)
+	buf := new(bytes.Buffer)
+	tw := tar.NewWriter(buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "Dockerfile", Size: int64(len(dockerfile)), Mode: 0o644}); err != nil {
+		return fmt.Errorf("podman build context: %w", err)
+	}
+	if _, err := tw.Write([]byte(dockerfile)); err != nil {
+		return fmt.Errorf("podman build context: %w", err)
+	}
+	if err := tw.Close(); err != nil {
+		return fmt.Errorf("podman build context: %w", err)
+	}
+	return p.BuildImageFromContext(ctx, tag, "Dockerfile", buf)
+}
+
+func (p *Runtime) BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, buildCtx *bytes.Buffer) error {
+	stream, err := p.c.ImageBuild(ctx, bytes.NewReader(buildCtx.Bytes()), image.BuildOptions{
+		Containerfile: dockerfilePath,
+		Tags:          []string{tag},
+		Remove:        new(true),
+		ForceRemove:   true,
+	})
+	if err != nil {
+		return fmt.Errorf("podman build %q: %w", tag, err)
+	}
+	defer func() { _ = stream.Close() }()
+	for {
+		if _, err := stream.Next(); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("podman build %q: %w", tag, err)
+		}
+	}
+}
+
+// qualifyDockerfile writes out the registry of short names in FROM lines.
+func qualifyDockerfile(dockerfile string) string {
+	lines := strings.Split(dockerfile, "\n")
+	stages := map[string]bool{}
+	for i, line := range lines {
+		parts := strings.Fields(line)
+		if len(parts) < 2 || !strings.EqualFold(parts[0], "FROM") {
+			continue
+		}
+		at := 1
+		for at < len(parts)-1 && strings.HasPrefix(parts[at], "--") {
+			at++
+		}
+		img := parts[at]
+		// An earlier stage is not an image to pull.
+		if img != "scratch" && !strings.Contains(img, "$") && !stages[strings.ToLower(img)] {
+			parts[at] = qualifyImage(img)
+			lines[i] = strings.Join(parts, " ")
+		}
+		if len(parts) > at+2 && strings.EqualFold(parts[at+1], "AS") {
+			stages[strings.ToLower(parts[at+2])] = true
+		}
+	}
+	return strings.Join(lines, "\n")
 }

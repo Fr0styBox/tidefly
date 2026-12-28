@@ -1,35 +1,26 @@
 package podman
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/url"
-	"time"
+	"maps"
+
+	"github.com/codifystudios/podkit/api/types/events"
+	"github.com/codifystudios/podkit/api/types/filters"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
-type podmanEvent struct {
-	Action string `json:"Action"`
-	Type   string `json:"Type"`
-	Actor  struct {
-		ID         string            `json:"ID"`
-		Attributes map[string]string `json:"Attributes"`
-	} `json:"Actor"`
-	Time   int64  `json:"time"`
-	Status string `json:"status"`
-}
-
-var podmanRelevantActions = map[string]runtime.ContainerEventType{
+// Podman names some actions unlike Docker.
+var relevantActions = map[string]runtime.ContainerEventType{
 	"start":   runtime.EventStart,
-	"stop":    runtime.EventStop,
+	"died":    runtime.EventDie,
 	"die":     runtime.EventDie,
 	"kill":    runtime.EventKill,
 	"restart": runtime.EventRestart,
 	"pause":   runtime.EventPause,
 	"unpause": runtime.EventUnpause,
+	"remove":  runtime.EventDestroy,
 	"destroy": runtime.EventDestroy,
 	"create":  runtime.EventCreate,
 	"oom":     runtime.EventOOM,
@@ -41,71 +32,70 @@ func (p *Runtime) EventStream(ctx context.Context) (<-chan runtime.ContainerEven
 
 	go func() {
 		defer close(out)
-
-		q := url.Values{}
-		q.Set("stream", "true")
-		q.Set("filters", filterQuery(map[string][]string{"type": {"container"}}))
-
-		resp, err := p.c.get(ctx, "/libpod/events", q)
+		f := filters.New()
+		f.Add("type", "container")
+		stream, err := p.c.Events(ctx, events.Options{Filters: f})
 		if err != nil {
-			errc <- err
+			errc <- fmt.Errorf("podman events: %w", err)
 			return
 		}
-		defer func() { _ = resp.Body.Close() }()
+		defer func() { _ = stream.Close() }()
 
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			select {
-			case <-ctx.Done():
+		for {
+			msg, err := stream.Next()
+			if err != nil {
+				if ctx.Err() == nil {
+					errc <- fmt.Errorf("podman event stream: %w", err)
+				}
 				return
-			default:
 			}
-
-			line := scanner.Bytes()
-			if len(line) == 0 {
-				continue
-			}
-
-			var evt podmanEvent
-			if err := json.Unmarshal(line, &evt); err != nil {
-				continue
-			}
-
-			if evt.Type != "container" {
-				continue
-			}
-
-			evtType, ok := podmanRelevantActions[evt.Action]
+			event, ok := containerEvent(msg)
 			if !ok {
 				continue
 			}
-
-			if evt.Actor.Attributes[runtime.LabelInternal] == runtime.LabelTrue {
-				continue
+			events := []runtime.ContainerEvent{event}
+			// Podman reports no stop, it only remembers that one was asked for.
+			if event.Type == runtime.EventDie && p.stopped(ctx, msg.Actor.ID) {
+				stop := event
+				stop.Type, stop.Status = runtime.EventStop, runtime.EventToStatus(runtime.EventStop)
+				events = append(events, stop)
 			}
-
-			id := evt.Actor.ID
-			if len(id) > 12 {
-				id = id[:12]
-			}
-
-			out <- runtime.ContainerEvent{
-				Type:        evtType,
-				ContainerID: id,
-				Name:        evt.Actor.Attributes["name"],
-				Image:       evt.Actor.Attributes["image"],
-				Status:      runtime.EventToStatus(evtType),
-				Time:        time.Unix(evt.Time, 0),
-				Labels:      evt.Actor.Attributes,
-			}
-		}
-
-		if err := scanner.Err(); err != nil {
-			if ctx.Err() == nil {
-				errc <- fmt.Errorf("podman event stream: %w", err)
+			for _, e := range events {
+				select {
+				case out <- e:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 	}()
 
 	return out, errc
+}
+
+// stopped reports whether the container was stopped or killed by request. A
+// crash leaves no such mark, nor does a container that is gone already.
+func (p *Runtime) stopped(ctx context.Context, id string) bool {
+	in, err := p.inspect(ctx, id)
+	return err == nil && in.State != nil && in.State.StoppedByUser
+}
+
+func containerEvent(msg events.Event) (runtime.ContainerEvent, bool) {
+	kind, ok := relevantActions[msg.Action]
+	if !ok || msg.Type != "container" || msg.Actor.Attributes[runtime.LabelInternal] == runtime.LabelTrue {
+		return runtime.ContainerEvent{}, false
+	}
+	labels := maps.Clone(msg.Actor.Attributes)
+	if code, ok := labels["containerExitCode"]; ok {
+		labels["exitCode"] = code
+	}
+	return runtime.ContainerEvent{
+		Type:        kind,
+		ContainerID: shortID(msg.Actor.ID),
+		Name:        labels["name"],
+		Image:       labels["image"],
+		Status:      runtime.EventToStatus(kind),
+		Time:        msg.Time.Time,
+		Labels:      labels,
+	}, true
 }

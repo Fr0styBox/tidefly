@@ -213,9 +213,11 @@ type Runtime interface {
 	RestartContainer(ctx context.Context, id string, opts StopOptions) error
 	DeleteContainer(ctx context.Context, id string, force bool) error
 	ContainerLogs(ctx context.Context, id string, opts LogOptions) (io.ReadCloser, error)
-	ContainerStats(ctx context.Context, id string) (io.ReadCloser, error)
-	BuildImage(ctx context.Context, tag string, dockerfile string) (io.ReadCloser, error)
-	BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, context *bytes.Buffer) (io.ReadCloser, error)
+	// ContainerStats fails for a container that is not running.
+	ContainerStats(ctx context.Context, id string) (Stats, error)
+	// BuildImage returns once the image is built.
+	BuildImage(ctx context.Context, tag string, dockerfile string) error
+	BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, context *bytes.Buffer) error
 	InspectImage(ctx context.Context, tag string) (*ImageInspect, error)
 
 	GetResources(ctx context.Context, containerID string) (*ResourceConfig, error)

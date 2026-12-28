@@ -109,23 +109,13 @@ func (h *Handler) Stats(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			rc, err := h.runtime.ContainerStats(ctx, id)
+			stats, err := h.runtime.ContainerStats(ctx, id)
 			if err != nil {
 				_, _ = fmt.Fprintf(w, "event: error\ndata: {\"error\":\"%s\"}\n\n", err.Error())
 				flusher.Flush()
 				return
 			}
-			buf := make([]byte, 65536)
-			n, _ := rc.Read(buf)
-			_ = rc.Close()
-			if n == 0 {
-				continue
-			}
-			entry := parseStats(buf[:n])
-			if entry == nil {
-				continue
-			}
-			data, _ := json.Marshal(entry)
+			data, _ := json.Marshal(statsOf(stats))
 			if _, err := fmt.Fprintf(w, "event: stats\ndata: %s\n\n", data); err != nil {
 				return
 			}
@@ -148,93 +138,17 @@ type statsEntry struct {
 	PIDs         int     `json:"pids"`
 }
 
-type dockerStatsRaw struct {
-	CPUStats struct {
-		CPUUsage struct {
-			TotalUsage uint64 `json:"total_usage"`
-		} `json:"cpu_usage"`
-		SystemCPUUsage uint64 `json:"system_cpu_usage"`
-		OnlineCPUs     int    `json:"online_cpus"`
-	} `json:"cpu_stats"`
-	PreCPUStats struct {
-		CPUUsage struct {
-			TotalUsage uint64 `json:"total_usage"`
-		} `json:"cpu_usage"`
-		SystemCPUUsage uint64 `json:"system_cpu_usage"`
-	} `json:"precpu_stats"`
-	MemoryStats struct {
-		Usage uint64            `json:"usage"`
-		Limit uint64            `json:"limit"`
-		Stats map[string]uint64 `json:"stats"`
-	} `json:"memory_stats"`
-	Networks map[string]struct {
-		RxBytes uint64 `json:"rx_bytes"`
-		TxBytes uint64 `json:"tx_bytes"`
-	} `json:"networks"`
-	BlkioStats struct {
-		IOServiceBytesRecursive []struct {
-			Op    string `json:"op"`
-			Value uint64 `json:"value"`
-		} `json:"io_service_bytes_recursive"`
-	} `json:"blkio_stats"`
-	PidsStats struct {
-		Current int `json:"current"`
-	} `json:"pids_stats"`
-}
-
-func parseStats(raw []byte) *statsEntry {
-	var ds dockerStatsRaw
-	if err := json.Unmarshal(raw, &ds); err != nil {
-		return nil
-	}
-
-	cpuDelta := float64(ds.CPUStats.CPUUsage.TotalUsage) - float64(ds.PreCPUStats.CPUUsage.TotalUsage)
-	sysDelta := float64(ds.CPUStats.SystemCPUUsage) - float64(ds.PreCPUStats.SystemCPUUsage)
-	cpus := ds.CPUStats.OnlineCPUs
-	if cpus == 0 {
-		cpus = 1
-	}
-	var cpuPct float64
-	if sysDelta > 0 {
-		cpuPct = (cpuDelta / sysDelta) * float64(cpus) * 100
-	}
-
-	cache := ds.MemoryStats.Stats["cache"]
-	if cache == 0 {
-		cache = ds.MemoryStats.Stats["inactive_file"]
-	}
-	memUsage := float64(ds.MemoryStats.Usage-cache) / 1024 / 1024
-	memLimit := float64(ds.MemoryStats.Limit) / 1024 / 1024
-	var memPct float64
-	if ds.MemoryStats.Limit > 0 {
-		memPct = float64(ds.MemoryStats.Usage-cache) / float64(ds.MemoryStats.Limit) * 100
-	}
-
-	var rxBytes, txBytes uint64
-	for _, n := range ds.Networks {
-		rxBytes += n.RxBytes
-		txBytes += n.TxBytes
-	}
-
-	var blockRead, blockWrite uint64
-	for _, b := range ds.BlkioStats.IOServiceBytesRecursive {
-		switch b.Op {
-		case "Read":
-			blockRead += b.Value
-		case "Write":
-			blockWrite += b.Value
-		}
-	}
-
-	return &statsEntry{
-		CPUPercent:   cpuPct,
-		MemUsageMB:   memUsage,
-		MemLimitMB:   memLimit,
-		MemPercent:   memPct,
-		NetworkRxMB:  float64(rxBytes) / 1024 / 1024,
-		NetworkTxMB:  float64(txBytes) / 1024 / 1024,
-		BlockReadMB:  float64(blockRead) / 1024 / 1024,
-		BlockWriteMB: float64(blockWrite) / 1024 / 1024,
-		PIDs:         ds.PidsStats.Current,
+func statsOf(s runtime.Stats) statsEntry {
+	const mb = 1024 * 1024
+	return statsEntry{
+		CPUPercent:   s.CPUPercent,
+		MemUsageMB:   float64(s.MemUsage) / mb,
+		MemLimitMB:   float64(s.MemLimit) / mb,
+		MemPercent:   s.MemPercent,
+		NetworkRxMB:  float64(s.NetworkRx) / mb,
+		NetworkTxMB:  float64(s.NetworkTx) / mb,
+		BlockReadMB:  float64(s.BlockRead) / mb,
+		BlockWriteMB: float64(s.BlockWrite) / mb,
+		PIDs:         int(s.PIDs),
 	}
 }

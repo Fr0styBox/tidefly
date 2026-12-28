@@ -214,44 +214,18 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 }
 
 func (h *ServiceWorkers) buildImage(ctx context.Context, result *converter.Result) error {
-	var out interface {
-		Read([]byte) (int, error)
-		Close() error
-	}
-	var err error
 	switch {
 	case result.BuildContext != nil:
 		df := result.DockerfilePath
 		if df == "" {
 			df = "Dockerfile"
 		}
-		out, err = h.rt.BuildImageFromContext(ctx, result.BuildTag, df, result.BuildContext)
+		return h.rt.BuildImageFromContext(ctx, result.BuildTag, df, result.BuildContext)
 	case result.InlineDockerfile != "":
-		out, err = h.rt.BuildImage(ctx, result.BuildTag, result.InlineDockerfile)
+		return h.rt.BuildImage(ctx, result.BuildTag, result.InlineDockerfile)
 	default:
 		return fmt.Errorf("no build context or dockerfile")
 	}
-	if err != nil {
-		return err
-	}
-	defer func() { _ = out.Close() }()
-
-	buf := make([]byte, 65536)
-	for {
-		n, readErr := out.Read(buf)
-		if n > 0 {
-			var line struct {
-				Error string `json:"error"`
-			}
-			if jsonErr := json.Unmarshal(buf[:n], &line); jsonErr == nil && line.Error != "" {
-				return fmt.Errorf("build error: %s", line.Error)
-			}
-		}
-		if readErr != nil {
-			break
-		}
-	}
-	return nil
 }
 
 // selectWorkerForDeploy decides where a NEW service should run: on a

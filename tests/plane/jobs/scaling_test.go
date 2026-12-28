@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/docker"
 	"github.com/codifystudios/tidefly/internal/plane/jobs"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
@@ -71,9 +72,9 @@ func TestStatsCompareTwoSamples(t *testing.T) {
 	{"cpu_stats":{"cpu_usage":{"total_usage":950},"system_cpu_usage":1200,"online_cpus":2},
 		"precpu_stats":{"cpu_usage":{"total_usage":900},"system_cpu_usage":1000},
 		"memory_stats":{"usage":40,"limit":100}}`
-	cpu, memory, err := jobs.ReadStats(strings.NewReader(stream))
-	if err != nil || cpu != 50 || memory != 40 {
-		t.Errorf("cpu = %v, memory = %v, err = %v", cpu, memory, err)
+	s, err := docker.ReadStats(strings.NewReader(stream))
+	if err != nil || s.CPUPercent != 50 || s.MemPercent != 40 {
+		t.Errorf("stats = %+v, err = %v", s, err)
 	}
 }
 
@@ -172,11 +173,11 @@ func TestStatsLeaveOutTheFileCache(t *testing.T) {
 	// cgroup v2, after reading a large file.
 	const stats = `{"cpu_stats":{"system_cpu_usage":2000},"precpu_stats":{"system_cpu_usage":1000},
 		"memory_stats":{"usage":168,"limit":256,"stats":{"inactive_file":157}}}`
-	if _, memory, err := jobs.ReadStats(strings.NewReader(stats)); err != nil || memory != 11.0/256*100 {
-		t.Errorf("memory = %v, err = %v", memory, err)
+	if s, err := docker.ReadStats(strings.NewReader(stats)); err != nil || s.MemPercent != 11.0/256*100 {
+		t.Errorf("stats = %+v, err = %v", s, err)
 	}
 	const stopped = `{"name":"/x","cpu_stats":{"cpu_usage":{"total_usage":0}},"memory_stats":{}}`
-	if _, _, err := jobs.ReadStats(strings.NewReader(stopped)); err == nil {
+	if _, err := docker.ReadStats(strings.NewReader(stopped)); err == nil {
 		t.Error("a stopped container counts as idle")
 	}
 }

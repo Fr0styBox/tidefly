@@ -2,605 +2,222 @@ package podman
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/codifystudios/podkit/api/types/container"
+	"github.com/codifystudios/podkit/errdefs"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
-func (p *Runtime) ListContainers(ctx context.Context, all bool) ([]runtime.Container, error) {
-	q := url.Values{}
-	q.Set("all", fmt.Sprintf("%v", all))
-
-	var raw []struct {
-		ID       *string           `json:"Id"`
-		Names    []string          `json:"Names"`
-		Image    *string           `json:"Image"`
-		State    *string           `json:"State"`
-		Created  json.RawMessage   `json:"Created"`
-		Labels   map[string]string `json:"Labels"`
-		Networks []string          `json:"Networks"`
-		Ports    []struct {
-			HostIP        *string `json:"host_ip"`
-			HostPort      *int    `json:"host_port"`
-			ContainerPort *int    `json:"container_port"`
-			Protocol      *string `json:"protocol"`
-		} `json:"Ports"`
+func shortID(id string) string {
+	id = strings.TrimPrefix(id, "sha256:")
+	if len(id) > 12 {
+		return id[:12]
 	}
+	return id
+}
 
-	_, err := p.c.getJSON(ctx, "/libpod/containers/json", q, &raw)
+func (p *Runtime) ListContainers(ctx context.Context, all bool) ([]runtime.Container, error) {
+	list, err := p.c.ContainerList(ctx, container.ListOptions{All: all})
 	if err != nil {
 		return nil, fmt.Errorf("podman list containers: %w", err)
 	}
-
-	result := make([]runtime.Container, 0, len(raw))
-	for _, c := range raw {
-		labels := c.Labels
-		if labels == nil {
-			labels = map[string]string{}
-		}
-		if labels[runtime.LabelInternal] == runtime.LabelTrue {
+	result := make([]runtime.Container, 0, len(list))
+	for _, c := range list {
+		if c.Labels[runtime.LabelInternal] == runtime.LabelTrue {
 			continue
 		}
-
-		name := ""
-		if len(c.Names) > 0 {
-			name = strings.TrimPrefix(c.Names[0], "/")
-		}
-
-		id := derefStr(c.ID)
-		if len(id) > 12 {
-			id = id[:12]
-		}
-
-		state := derefStr(c.State)
-
-		var ports []runtime.Port
-		for _, p := range c.Ports {
-			port := runtime.Port{Protocol: "tcp"}
-			if p.HostIP != nil {
-				port.HostIP = *p.HostIP
-			}
-			if p.HostPort != nil {
-				port.HostPort = uint16(*p.HostPort)
-			}
-			if p.ContainerPort != nil {
-				port.ContainerPort = uint16(*p.ContainerPort)
-			}
-			if p.Protocol != nil {
-				port.Protocol = *p.Protocol
-			}
-			ports = append(ports, port)
-		}
-
-		created := parseCreated(c.Created)
-
-		result = append(
-			result, runtime.Container{
-				ID:       id,
-				Name:     name,
-				Image:    derefStr(c.Image),
-				Status:   runtime.MapStatus(state),
-				State:    state,
-				Created:  created,
-				Ports:    ports,
-				Labels:   labels,
-				Networks: c.Networks,
-			},
-		)
+		out := fromSummary(c)
+		out.ID = shortID(c.ID)
+		result = append(result, out)
 	}
 	return result, nil
 }
 
-// parseCreated handles Created as RFC3339 string or Unix int64.
-func parseCreated(raw json.RawMessage) time.Time {
-	if len(raw) == 0 {
-		return time.Time{}
+// ListAllContainers returns every container on the host, including those
+// marked internal, with full IDs. Used for port-conflict detection.
+func (p *Runtime) ListAllContainers(ctx context.Context) ([]runtime.Container, error) {
+	list, err := p.c.ContainerList(ctx, container.ListOptions{All: true})
+	if err != nil {
+		return nil, fmt.Errorf("podman list all containers: %w", err)
 	}
-	var ts int64
-	if err := json.Unmarshal(raw, &ts); err == nil {
-		return time.Unix(ts, 0)
+	result := make([]runtime.Container, 0, len(list))
+	for _, c := range list {
+		result = append(result, fromSummary(c))
 	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-			return t
-		}
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			return t
-		}
-	}
-	return time.Time{}
+	return result, nil
 }
 
-func (p *Runtime) GetContainer(ctx context.Context, id string) (*runtime.ContainerDetails, error) {
-	var inspect struct {
-		ID    *string `json:"Id"`
-		Name  *string `json:"Name"`
-		Path  *string `json:"Path"`
-		State *struct {
-			Status   *string `json:"Status"`
-			Running  *bool   `json:"Running"`
-			ExitCode int     `json:"ExitCode"`
-			Health   *struct {
-				Status string `json:"Status"`
-			} `json:"Health"`
-		} `json:"State"`
-		Created   *string `json:"Created"`
-		ImageName *string `json:"ImageName"`
-		Config    *struct {
-			Labels     map[string]string `json:"Labels"`
-			Env        []string          `json:"Env"`
-			Entrypoint json.RawMessage   `json:"Entrypoint"` // string or []string depending on Podman version
-		} `json:"Config"`
-		HostConfig *struct {
-			RestartPolicy *struct {
-				Name              *string `json:"Name"`
-				MaximumRetryCount *int    `json:"MaximumRetryCount"`
-			} `json:"RestartPolicy"`
-			NanoCpus   *int64  `json:"NanoCpus"`
-			CPUQuota   *int64  `json:"CpuQuota"`
-			CPUPeriod  *uint64 `json:"CpuPeriod"`
-			Memory     *int64  `json:"Memory"`
-			MemorySwap *int64  `json:"MemorySwap"`
-		} `json:"HostConfig"`
-		Mounts []struct {
-			Name        *string `json:"Name"`
-			Source      *string `json:"Source"`
-			Destination *string `json:"Destination"`
-			Mode        *string `json:"Mode"`
-			RW          *bool   `json:"RW"`
-		} `json:"Mounts"`
-		NetworkSettings *struct {
-			Networks map[string]struct{} `json:"Networks"`
-			Ports    map[string][]struct {
-				HostIP   *string `json:"HostIp"`
-				HostPort *string `json:"HostPort"`
-			} `json:"Ports"`
-		} `json:"NetworkSettings"`
+func fromSummary(c container.Summary) runtime.Container {
+	name := ""
+	if len(c.Names) > 0 {
+		name = strings.TrimPrefix(c.Names[0], "/")
 	}
-
-	_, err := p.c.getJSON(ctx, "/libpod/containers/"+escPath(id)+"/json", nil, &inspect)
-	if err != nil {
-		return nil, fmt.Errorf("podman inspect container: %w", err)
-	}
-
-	shortID := derefStr(inspect.ID)
-	if len(shortID) > 12 {
-		shortID = shortID[:12]
-	}
-
-	name := strings.TrimPrefix(derefStr(inspect.Name), "/")
-
-	state := ""
-	if inspect.State != nil && inspect.State.Status != nil {
-		state = *inspect.State.Status
-	}
-
-	var labels map[string]string
-	var envVars, entrypoint []string
-	if inspect.Config != nil {
-		labels = inspect.Config.Labels
-		envVars = inspect.Config.Env
-		entrypoint = parseEntrypoint(inspect.Config.Entrypoint)
-	}
+	labels := c.Labels
 	if labels == nil {
 		labels = map[string]string{}
 	}
-
-	restartPolicy := ""
-	if inspect.HostConfig != nil && inspect.HostConfig.RestartPolicy != nil {
-		restartPolicy = derefStr(inspect.HostConfig.RestartPolicy.Name)
-	}
-
-	var mounts []runtime.Mount
-	for _, m := range inspect.Mounts {
-		mounts = append(
-			mounts, runtime.Mount{
-				Volume:      derefStr(m.Name),
-				Source:      derefStr(m.Source),
-				Destination: derefStr(m.Destination),
-				Mode:        derefStr(m.Mode),
-				RW:          m.RW != nil && *m.RW,
-			},
-		)
-	}
-
-	var networks []string
 	var ports []runtime.Port
-	if inspect.NetworkSettings != nil {
-		for netName := range inspect.NetworkSettings.Networks {
-			networks = append(networks, netName)
-		}
-		for cpStr, bindings := range inspect.NetworkSettings.Ports {
-			if bindings == nil {
-				continue
-			}
-			proto := "tcp"
-			portStr := cpStr
-			if parts := strings.SplitN(cpStr, "/", 2); len(parts) == 2 {
-				portStr, proto = parts[0], parts[1]
-			}
-			cp, _ := strconv.ParseUint(portStr, 10, 16)
-			for _, b := range bindings {
-				hp, _ := strconv.ParseUint(derefStr(b.HostPort), 10, 16)
-				ports = append(
-					ports, runtime.Port{
-						HostIP:        derefStr(b.HostIP),
-						HostPort:      uint16(hp),
-						ContainerPort: uint16(cp),
-						Protocol:      proto,
-					},
-				)
-			}
-		}
+	for _, pm := range c.Ports {
+		ports = append(ports, runtime.Port{
+			HostIP: pm.HostIP, HostPort: pm.HostPort, ContainerPort: pm.ContainerPort, Protocol: pm.Protocol,
+		})
 	}
-
-	health, exitCode := "", 0
-	if inspect.State != nil {
-		exitCode = inspect.State.ExitCode
-		if inspect.State.Health != nil {
-			health = inspect.State.Health.Status
-		}
+	return runtime.Container{
+		ID:       c.ID,
+		Name:     name,
+		Image:    c.Image,
+		Status:   runtime.MapStatus(c.State),
+		State:    c.State,
+		Created:  c.Created.Time,
+		Ports:    ports,
+		Labels:   labels,
+		Networks: c.Networks,
 	}
+}
 
-	return &runtime.ContainerDetails{
-		Health:   health,
-		ExitCode: exitCode,
+func (p *Runtime) inspect(ctx context.Context, id string) (container.Inspect, error) {
+	in, err := p.c.ContainerInspect(ctx, id, container.InspectOptions{})
+	if err != nil {
+		return in, fmt.Errorf("podman inspect container %q: %w", id, err)
+	}
+	return in, nil
+}
+
+func (p *Runtime) GetContainer(ctx context.Context, id string) (*runtime.ContainerDetails, error) {
+	in, err := p.inspect(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	d := &runtime.ContainerDetails{
 		Container: runtime.Container{
-			ID:     shortID,
-			Name:   name,
-			Image:  derefStr(inspect.ImageName),
-			Status: runtime.MapStatus(state),
-			State:  state,
-			Labels: labels,
-			Mounts: mounts,
-			Ports:  ports,
+			ID:      shortID(in.ID),
+			Name:    strings.TrimPrefix(in.Name, "/"),
+			Image:   in.ImageName,
+			Created: in.Created.Time,
+			Labels:  map[string]string{},
 		},
-		Command:       derefStr(inspect.Path),
-		Entrypoint:    entrypoint,
-		Env:           envVars,
-		Mounts:        mounts,
-		Networks:      networks,
-		RestartPolicy: restartPolicy,
-	}, nil
-}
-
-// PullImage fetches the image unless it is there already.
-func (p *Runtime) PullImage(ctx context.Context, ref string) error {
-	img := qualifyImage(ref, true)
-	exists := "/libpod/images/" + escPath(img) + "/json"
-	if code, _ := p.c.getJSON(ctx, exists, nil, nil); code == 200 {
-		return nil
+		Command: in.Path,
 	}
-	q := url.Values{}
-	q.Set("reference", img)
-	code, body, err := p.c.post(ctx, "/libpod/images/pull", q, nil)
-	if err != nil {
-		return fmt.Errorf("podman pull image %q: %w", img, err)
-	}
-	if code != 200 {
-		return fmt.Errorf("podman pull image %q: %w", img, newAPIError(code, "POST", "/libpod/images/pull", body))
-	}
-	// Errors after the start of a pull only show in its output.
-	if code, _ := p.c.getJSON(ctx, exists, nil, nil); code != 200 {
-		return fmt.Errorf("podman pull image %q: %s", img, body)
-	}
-	return nil
-}
-
-func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpec) error {
-	// Podman requires fully-qualified image names (e.g. docker.io/nginx:alpine)
-	img := qualifyImage(spec.Image, true)
-
-	if err := p.PullImage(ctx, img); err != nil {
-		return err
-	}
-
-	if err := runtime.MakeRoom(ctx, p, spec); err != nil {
-		return err
-	}
-
-	// Port mappings
-	type portMapping struct {
-		HostIP        string `json:"host_ip,omitempty"`
-		HostPort      uint16 `json:"host_port"`
-		ContainerPort uint16 `json:"container_port"`
-		Protocol      string `json:"protocol"`
-	}
-	var portMappings []portMapping
-	for _, pm := range spec.Ports {
-		proto := pm.Protocol
-		if proto == "" {
-			proto = "tcp"
-		}
-		hp, _ := strconv.ParseUint(pm.HostPort, 10, 16)
-		portMappings = append(
-			portMappings, portMapping{
-				HostIP:        "0.0.0.0",
-				HostPort:      uint16(hp),
-				ContainerPort: uint16(pm.ContainerPort),
-				Protocol:      proto,
-			},
-		)
-	}
-
-	// Volume mounts
-	type namedVolume struct {
-		Name    string   `json:"name"`
-		Dest    string   `json:"dest"`
-		Options []string `json:"options,omitempty"`
-	}
-	var namedVolumes []namedVolume
-	for _, v := range spec.Volumes {
-		var options []string
-		if v.ReadOnly {
-			options = []string{"ro"}
-		}
-		namedVolumes = append(namedVolumes, namedVolume{Name: v.Name, Dest: v.Mount, Options: options})
-	}
-
-	// Restart policy
-	restart := spec.Restart
-	if restart == "" {
-		restart = "unless-stopped"
-	}
-
-	// Optional shell command
-	var cmd []string
-	if spec.Command != "" {
-		cmd = []string{"sh", "-c", spec.Command}
-	}
-	if len(spec.Args) > 0 {
-		cmd = spec.Args
-	}
-
-	// Healthcheck
-	type healthConfig struct {
-		Test        []string      `json:"test,omitempty"`
-		Interval    time.Duration `json:"interval,omitempty"`
-		Timeout     time.Duration `json:"timeout,omitempty"`
-		Retries     int           `json:"retries,omitempty"`
-		StartPeriod time.Duration `json:"start_period,omitempty"`
-	}
-	var hc *healthConfig
-	if spec.Healthcheck != nil {
-		hc = &healthConfig{
-			Test:        spec.Healthcheck.Test,
-			Interval:    spec.Healthcheck.Interval,
-			Timeout:     spec.Healthcheck.Timeout,
-			Retries:     spec.Healthcheck.Retries,
-			StartPeriod: spec.Healthcheck.StartPeriod,
+	if s := in.State; s != nil {
+		d.Status, d.State, d.ExitCode = runtime.MapStatus(s.Status), s.Status, int(s.ExitCode)
+		if s.Health != nil {
+			d.Health = s.Health.Status
 		}
 	}
-
-	body := map[string]any{
-		"image":          img,
-		"name":           spec.Name,
-		"env":            envSliceToMap(spec.Env),
-		"labels":         spec.Labels,
-		"portmappings":   portMappings,
-		"named_volumes":  namedVolumes,
-		"restart_policy": restart,
-		"netns":          map[string]any{"nsmode": "bridge"},
+	if c := in.Config; c != nil {
+		if c.Labels != nil {
+			d.Labels = c.Labels
+		}
+		d.Env, d.Entrypoint = c.Env, c.Entrypoint
 	}
-	networks := map[string]any{spec.Network: map[string]any{}}
-	if spec.Alias != "" {
-		networks[spec.Network] = map[string]any{"aliases": []string{spec.Alias}}
+	if h := in.HostConfig; h != nil {
+		d.RestartPolicy = h.RestartPolicy.Name
 	}
-	for _, l := range []*runtime.NetworkLink{spec.Link, spec.Expose} {
-		if l != nil {
-			// An existing network is not an error for the create call below.
-			_ = p.CreateNetwork(ctx, l.Network)
-			networks[l.Network] = map[string]any{}
-			if l.Alias != "" {
-				networks[l.Network] = map[string]any{"aliases": []string{l.Alias}}
+	for _, m := range in.Mounts {
+		d.Mounts = append(d.Mounts, runtime.Mount{
+			Volume: m.Name, Source: m.Source, Destination: m.Destination, Mode: m.Mode, RW: m.RW,
+		})
+	}
+	d.Container.Mounts = d.Mounts
+	if n := in.NetworkSettings; n != nil {
+		for name := range n.Networks {
+			d.Networks = append(d.Networks, name)
+		}
+		for containerPort, bindings := range n.Ports {
+			port, proto, ok := strings.Cut(containerPort, "/")
+			if !ok {
+				proto = "tcp"
+			}
+			cp, _ := strconv.ParseUint(port, 10, 16)
+			for _, b := range bindings {
+				hp, _ := strconv.ParseUint(b.HostPort, 10, 16)
+				d.Ports = append(d.Ports, runtime.Port{
+					HostIP: b.HostIP, HostPort: uint16(hp), ContainerPort: uint16(cp), Protocol: proto,
+				})
 			}
 		}
 	}
-	body["networks"] = networks
-	if limits := resourceLimits(spec.Resources); len(limits) > 0 {
-		body["resource_limits"] = limits
-	}
-	if len(cmd) > 0 {
-		body["command"] = cmd
-	}
-	if hc != nil {
-		body["healthconfig"] = hc
-	}
-
-	// Podman returns {"Id": "..."} on 201
-	_, createBody, err := p.c.post(ctx, "/libpod/containers/create", nil, body)
-	if err != nil {
-		return fmt.Errorf("podman create container %q: %w", spec.Name, err)
-	}
-
-	var createResp struct {
-		ID string `json:"Id"`
-	}
-	if jsonErr := json.Unmarshal(createBody, &createResp); jsonErr != nil || createResp.ID == "" {
-		return fmt.Errorf(
-			"podman create container %q: %w", spec.Name,
-			newAPIError(0, "POST", "/libpod/containers/create", createBody),
-		)
-	}
-
-	started := false
-	defer func() {
-		// A container that did not come up would be in the way of the next try.
-		if !started {
-			_ = p.DeleteContainer(context.WithoutCancel(ctx), createResp.ID, true)
-		}
-	}()
-
-	// Start using the ID from the create response — no extra inspect needed
-	_, startBody, err := p.c.post(ctx, "/libpod/containers/"+escPath(createResp.ID)+"/start", nil, nil)
-	if err != nil {
-		return fmt.Errorf("podman start container %q: %w", spec.Name, err)
-	}
-	// 204 = started, 304 = already running — both are fine
-	// Any error response will have a non-empty body with a message field
-	if len(startBody) > 0 {
-		var startErr struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(startBody, &startErr) == nil && startErr.Message != "" {
-			return fmt.Errorf("podman start container %q: %s", spec.Name, startErr.Message)
-		}
-	}
-
-	started = true
-	return nil
-}
-
-func envSliceToMap(env []string) map[string]string {
-	m := make(map[string]string, len(env))
-	for _, e := range env {
-		parts := strings.SplitN(e, "=", 2)
-		if len(parts) == 2 {
-			m[parts[0]] = parts[1]
-		}
-	}
-	return m
+	return d, nil
 }
 
 func (p *Runtime) StartContainer(ctx context.Context, id string) error {
-	_, b, err := p.c.post(ctx, "/libpod/containers/"+escPath(id)+"/start", nil, nil)
-	if err != nil {
+	// A running container answers "not modified".
+	if err := p.c.ContainerStart(ctx, id); err != nil && !errdefs.IsNotModified(err) {
 		return fmt.Errorf("podman start %q: %w", id, err)
-	}
-	if len(b) > 0 {
-		var e struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(b, &e) == nil && e.Message != "" {
-			return fmt.Errorf("podman start %q: %s", id, e.Message)
-		}
 	}
 	return nil
 }
 
+func timeout(seconds *int) *uint {
+	if seconds == nil || *seconds < 0 {
+		return nil
+	}
+	return new(uint(*seconds))
+}
+
 func (p *Runtime) StopContainer(ctx context.Context, id string, opts runtime.StopOptions) error {
-	q := url.Values{}
-	if opts.Timeout != nil {
-		q.Set("t", fmt.Sprintf("%d", *opts.Timeout))
-	}
-	_, b, err := p.c.post(ctx, "/libpod/containers/"+escPath(id)+"/stop", q, nil)
-	if err != nil {
+	err := p.c.ContainerStop(ctx, id, container.StopOptions{Timeout: timeout(opts.Timeout)})
+	if err != nil && !errdefs.IsNotModified(err) {
 		return fmt.Errorf("podman stop %q: %w", id, err)
-	}
-	if len(b) > 0 {
-		var e struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(b, &e) == nil && e.Message != "" {
-			return fmt.Errorf("podman stop %q: %s", id, e.Message)
-		}
 	}
 	return nil
 }
 
 func (p *Runtime) RestartContainer(ctx context.Context, id string, opts runtime.StopOptions) error {
-	q := url.Values{}
-	if opts.Timeout != nil {
-		q.Set("t", fmt.Sprintf("%d", *opts.Timeout))
-	}
-	_, b, err := p.c.post(ctx, "/libpod/containers/"+escPath(id)+"/restart", q, nil)
-	if err != nil {
+	if err := p.c.ContainerRestart(ctx, id, container.RestartOptions{Timeout: timeout(opts.Timeout)}); err != nil {
 		return fmt.Errorf("podman restart %q: %w", id, err)
-	}
-	if len(b) > 0 {
-		var e struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(b, &e) == nil && e.Message != "" {
-			return fmt.Errorf("podman restart %q: %s", id, e.Message)
-		}
 	}
 	return nil
 }
 
 func (p *Runtime) DeleteContainer(ctx context.Context, id string, force bool) error {
-	q := url.Values{}
-	q.Set("force", fmt.Sprintf("%v", force))
-	_, err := p.c.delete(ctx, "/libpod/containers/"+escPath(id), q)
-	if err != nil {
+	if _, err := p.c.ContainerRemove(ctx, id, container.RemoveOptions{Force: force}); err != nil {
 		return fmt.Errorf("podman delete %q: %w", id, err)
 	}
 	return nil
 }
 
 func (p *Runtime) ContainerLogs(ctx context.Context, id string, opts runtime.LogOptions) (io.ReadCloser, error) {
-	q := url.Values{}
-	q.Set("follow", fmt.Sprintf("%v", opts.Follow))
-	q.Set("stdout", "true")
-	q.Set("stderr", "true")
-	q.Set("timestamps", fmt.Sprintf("%v", opts.Timestamps))
-	if opts.Tail != "" {
-		q.Set("tail", opts.Tail)
-	}
-	if opts.Since != "" {
-		q.Set("since", opts.Since)
-	}
-
-	resp, err := p.c.get(ctx, "/libpod/containers/"+escPath(id)+"/logs", q)
+	rc, err := p.c.ContainerLogs(ctx, id, container.LogsOptions{
+		Follow: opts.Follow, Stdout: true, Stderr: true,
+		Timestamps: opts.Timestamps, Tail: opts.Tail, Since: opts.Since,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("podman logs %q: %w", id, err)
 	}
-	return resp.Body, nil
+	return rc, nil
 }
 
-func (p *Runtime) isRunning(ctx context.Context, containerID string) (bool, error) {
-	var inspect struct {
-		State *struct {
-			Running *bool `json:"Running"`
-		} `json:"State"`
-	}
-	_, err := p.c.getJSON(ctx, "/libpod/containers/"+escPath(containerID)+"/json", nil, &inspect)
+func (p *Runtime) ContainerStats(ctx context.Context, id string) (runtime.Stats, error) {
+	// The first report is the average since the start, the second one the load now.
+	stream, err := p.c.ContainerStats(ctx, container.StatsOptions{Containers: []string{id}, Stream: true, Interval: 1})
 	if err != nil {
-		return false, err
+		return runtime.Stats{}, fmt.Errorf("podman stats %q: %w", id, err)
 	}
-	if inspect.State != nil && inspect.State.Running != nil {
-		return *inspect.State.Running, nil
+	defer func() { _ = stream.Close() }()
+	var report container.StatsReport
+	for range 2 {
+		if report, err = stream.Next(); err != nil {
+			return runtime.Stats{}, fmt.Errorf("podman stats %q: %w", id, err)
+		}
+		// A stopped container has no report, which must not count as no load.
+		if len(report.Stats) == 0 || report.Stats[0].PIDs == 0 {
+			return runtime.Stats{}, fmt.Errorf("podman stats %q: no usable stats", id)
+		}
 	}
-	return false, nil
-}
-
-// parseEntrypoint handles Podman returning Entrypoint as either a JSON string
-// or a JSON array depending on how the container was created.
-//
-//	"/bin/sh"        → ["/bin/sh"]
-//	["/bin/sh", "-c"] → ["/bin/sh", "-c"]
-//	null / ""        → nil
-func parseEntrypoint(raw json.RawMessage) []string {
-	if len(raw) == 0 {
-		return nil
+	s := report.Stats[0]
+	out := runtime.Stats{
+		CPUPercent: s.CPU, MemPercent: s.MemPerc, MemUsage: s.MemUsage, MemLimit: s.MemLimit,
+		BlockRead: s.BlockInput, BlockWrite: s.BlockOutput, PIDs: s.PIDs,
 	}
-	// Try array first (most common)
-	var arr []string
-	if err := json.Unmarshal(raw, &arr); err == nil {
-		return arr
+	for _, n := range s.Network {
+		out.NetworkRx += n.RxBytes
+		out.NetworkTx += n.TxBytes
 	}
-	// Fall back to plain string
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil && s != "" {
-		return []string{s}
-	}
-	return nil
-}
-
-// RenameContainer renames a container using the Podman REST API.
-func (p *Runtime) RenameContainer(ctx context.Context, id, newName string) error {
-	q := url.Values{}
-	q.Set("name", newName)
-	_, _, err := p.c.post(ctx, "/libpod/containers/"+escPath(id)+"/rename", q, nil)
-	if err != nil {
-		return fmt.Errorf("podman rename container %q → %q: %w", id, newName, err)
-	}
-	return nil
+	return out, nil
 }

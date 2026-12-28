@@ -116,7 +116,7 @@ func (d *Runtime) canExec(ctx context.Context, containerID string, binary string
 	execResp, err := d.client.ContainerExecCreate(ctx, containerID, container.ExecOptions{
 		AttachStdout: true,
 		AttachStderr: true,
-		Cmd:          []string{binary, "--version"},
+		Cmd:          []string{binary, "-c", "exit 0"},
 	})
 	if err != nil {
 		return false
@@ -125,10 +125,12 @@ func (d *Runtime) canExec(ctx context.Context, containerID string, binary string
 	if err != nil {
 		return false
 	}
+	// The exit code is set once the output has ended.
+	_, _ = io.Copy(io.Discard, resp.Reader)
 	resp.Close()
 	inspect, err := d.client.ContainerExecInspect(ctx, execResp.ID)
 	if err != nil {
 		return false
 	}
-	return inspect.ExitCode != 126 && inspect.ExitCode != 127
+	return inspect.ExitCode == 0
 }

@@ -1,0 +1,386 @@
+package runtime_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/docker"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/podman"
+)
+
+// The contract holds for every runtime. It needs a real one:
+//
+//	TEST_RUNTIME=podman go test ./tests/plane/runtime -run Contract
+//
+// TEST_RUNTIME_SOCKET overrides the socket.
+func open(t *testing.T) runtime.Runtime {
+	t.Helper()
+	socket := os.Getenv("TEST_RUNTIME_SOCKET")
+	var (
+		rt  runtime.Runtime
+		err error
+	)
+	switch os.Getenv("TEST_RUNTIME") {
+	case "docker":
+		rt, err = docker.New(socket, nil)
+	case "podman":
+		rt, err = podman.New(socket, nil)
+	default:
+		t.Skip("TEST_RUNTIME is not set")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rt
+}
+
+const (
+	image   = "docker.io/library/alpine:3"
+	network = "vt-contract"
+	second  = "vt-contract-second"
+)
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out: %s", what)
+		}
+	}
+}
+
+const service = "vt-contract-svc"
+
+// collect gathers the events of the containers of this test.
+func collect(ctx context.Context, rt runtime.Runtime) <-chan runtime.ContainerEvent {
+	events, errs := rt.EventStream(ctx)
+	seen := make(chan runtime.ContainerEvent, 256)
+	go func() {
+		for {
+			select {
+			case e, ok := <-events:
+				if !ok {
+					return
+				}
+				if strings.HasPrefix(e.Name, "vt-contract") {
+					seen <- e
+				}
+			case <-errs: //nolint:errcheck // the missing events fail the test
+				return
+			}
+		}
+	}()
+	time.Sleep(time.Second) // the stream has no signal that it is up
+	return seen
+}
+
+func TestContract(t *testing.T) {
+	rt := open(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	if err := rt.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	info, err := rt.SystemInfo(ctx)
+	if err != nil || info.Version == "" {
+		t.Errorf("system info: %+v, %v", info, err)
+	}
+	for range 2 { // an existing network is not an error
+		if err := rt.CreateNetwork(ctx, network); err != nil && rt.Type() == runtime.RuntimePodman {
+			t.Fatal(err)
+		}
+	}
+	remove := func() {
+		for _, name := range []string{service, "vt-contract-exit", "vt-contract-peer"} {
+			_ = rt.DeleteContainer(context.WithoutCancel(ctx), name, true)
+		}
+		_ = rt.DeleteNetwork(context.WithoutCancel(ctx), network)
+		_ = rt.DeleteNetwork(context.WithoutCancel(ctx), second)
+		_ = rt.DeleteVolume(context.WithoutCancel(ctx), "vt-contract-data")
+		_ = rt.DeleteImage(context.WithoutCancel(ctx), "localhost/vt-contract:latest", true)
+	}
+	remove()
+	t.Cleanup(remove)
+	if err := rt.CreateNetwork(ctx, network); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.CreateVolume(ctx, "vt-contract-data"); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := collect(ctx, rt)
+
+	spec := runtime.ContainerSpec{
+		Name:    service,
+		Image:   image,
+		Env:     []string{"VT=a=b"},
+		Args:    []string{"sh", "-c", "echo out-line; echo err-line >&2; sleep 600"},
+		Labels:  map[string]string{runtime.LabelServiceID: "vt-1", "vt": "yes"},
+		Network: network,
+		Alias:   "vt-alias",
+		Volumes: []runtime.VolumeMount{{Name: "vt-contract-data", Mount: "/data"}},
+		Healthcheck: &runtime.Healthcheck{
+			Test: []string{"CMD-SHELL", "true"}, Interval: time.Second, Timeout: 3 * time.Second, Retries: 3,
+		},
+		Resources: runtime.Resources{Memory: 64 << 20, CPUs: 0.5},
+	}
+	if err := rt.CreateContainer(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+
+	checkRunning(ctx, t, rt)
+	checkUpdate(ctx, t, rt)
+	checkNetworks(ctx, t, rt)
+	peer := checkPeer(ctx, t, rt)
+	taken := spec
+	taken.Labels = map[string]string{runtime.LabelServiceID: "vt-2"}
+	if err := rt.CreateContainer(ctx, taken); !errors.Is(err, runtime.ErrNameTaken) {
+		t.Errorf("foreign name: %v", err)
+	}
+	crash := checkLifecycle(ctx, t, rt)
+	checkEvents(t, seen, peer, crash)
+	checkBuild(ctx, t, rt)
+}
+
+func checkRunning(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	var (
+		d   *runtime.ContainerDetails
+		err error
+	)
+	eventually(t, "healthy", func() bool {
+		d, err = rt.GetContainer(ctx, service)
+		return err == nil && d.Health == "healthy"
+	})
+	checkDetails(ctx, t, rt, d)
+	checkUse(ctx, t, rt)
+	checkExec(ctx, t, rt)
+}
+
+func checkDetails(ctx context.Context, t *testing.T, rt runtime.Runtime, d *runtime.ContainerDetails) {
+	t.Helper()
+	if d.Name != service || d.Status != runtime.StatusRunning || d.Labels["vt"] != "yes" ||
+		!slices.Contains(d.Env, "VT=a=b") || !slices.Contains(d.Networks, network) || d.RestartPolicy != "unless-stopped" {
+		t.Errorf("details: %+v", d)
+	}
+	if len(d.Mounts) != 1 || d.Mounts[0].Volume != "vt-contract-data" || d.Mounts[0].Destination != "/data" {
+		t.Errorf("mounts: %+v", d.Mounts)
+	}
+	for _, all := range []bool{false, true} {
+		list, err := rt.ListContainers(ctx, all)
+		i := slices.IndexFunc(list, func(c runtime.Container) bool { return c.Name == service })
+		if err != nil || i < 0 || list[i].ID != d.ID || list[i].Status != runtime.StatusRunning {
+			t.Errorf("list all=%v: %v", all, err)
+		}
+	}
+}
+
+func checkUse(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	limits, err := rt.GetResources(ctx, service)
+	if err != nil || limits.MemoryMB != 64 || limits.CPUCores != 0.5 {
+		t.Errorf("limits: %+v, %v", limits, err)
+	}
+	stats, err := rt.ContainerStats(ctx, service)
+	if err != nil || stats.MemUsage == 0 || stats.MemLimit != 64<<20 || stats.PIDs == 0 {
+		t.Errorf("stats: %+v, %v", stats, err)
+	}
+	logs, err := rt.ContainerLogs(ctx, service, runtime.LogOptions{Tail: "10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(logs)
+	_ = logs.Close()
+	// Every consumer reads the multiplexed form: 8 bytes of header per line.
+	if len(raw) < 8 || (raw[0] != 1 && raw[0] != 2) || !strings.Contains(string(raw), "out-line") ||
+		!strings.Contains(string(raw), "err-line") {
+		t.Errorf("logs: %q", raw)
+	}
+}
+
+// console types one command and hands on what comes back.
+type console struct {
+	in   chan []byte
+	mu   sync.Mutex
+	seen strings.Builder
+}
+
+func (c *console) ReadMessage() (int, []byte, error) {
+	m, ok := <-c.in
+	if !ok {
+		return 0, nil, io.EOF
+	}
+	return runtime.WSText, m, nil
+}
+
+func (c *console) WriteMessage(_ int, data []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.seen.Write(data)
+	return nil
+}
+
+func (c *console) output() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.seen.String()
+}
+
+func checkExec(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	ws := &console{in: make(chan []byte, 8)}
+	done := make(chan error, 1)
+	go func() { done <- rt.ExecAttach(ctx, service, ws) }()
+	send := func(m runtime.ExecMessage) {
+		raw, _ := json.Marshal(m)
+		ws.in <- raw
+	}
+	send(runtime.ExecMessage{Type: "resize", Cols: 100, Rows: 30})
+	send(runtime.ExecMessage{Type: "input", Data: "echo vt-$((6*7)); exit\n"})
+	select {
+	case err := <-done:
+		if err != nil || !strings.Contains(ws.output(), "vt-42") || !strings.Contains(ws.output(), `"exit"`) {
+			t.Errorf("exec: %v, %s", err, ws.output())
+		}
+	case <-time.After(20 * time.Second):
+		t.Errorf("exec did not end: %s", ws.output())
+	}
+	close(ws.in)
+}
+
+func checkUpdate(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	if _, err := rt.UpdateResources(ctx, service, runtime.ResourceConfig{
+		CPUCores: 0.25, MemoryMB: 128, RestartPolicy: "always",
+	}); err != nil {
+		t.Errorf("update: %v", err)
+	}
+	limits, err := rt.GetResources(ctx, service)
+	if err != nil || limits.MemoryMB != 128 || limits.CPUCores != 0.25 || limits.RestartPolicy != "always" {
+		t.Errorf("limits after update: %+v, %v", limits, err)
+	}
+}
+
+func checkNetworks(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	// The blue-green alias moves to a container that is running already.
+	if err := rt.DisconnectNetwork(ctx, service, network); err != nil {
+		t.Errorf("disconnect: %v", err)
+	}
+	if err := rt.JoinNetwork(ctx, service, runtime.NetworkLink{Network: network, Alias: "vt-moved"}, 0); err != nil {
+		t.Errorf("join: %v", err)
+	}
+	if err := rt.JoinNetwork(ctx, service, runtime.NetworkLink{Network: second, Alias: "vt-other"}, 0); err != nil {
+		t.Errorf("join a new network: %v", err)
+	}
+}
+
+// checkPeer returns the ended peer.
+func checkPeer(ctx context.Context, t *testing.T, rt runtime.Runtime) *runtime.ContainerDetails {
+	t.Helper()
+	var (
+		d   *runtime.ContainerDetails
+		err error
+	)
+	// A peer reaches the container by the alias and fails by exit code.
+	peer := runtime.ContainerSpec{
+		Name: "vt-contract-peer", Image: image, Network: network, Restart: "no",
+		Args: []string{"sh", "-c", "ping -c1 -W3 vt-moved && exit 7"},
+	}
+	if err := rt.CreateContainer(ctx, peer); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "peer ended", func() bool {
+		d, err = rt.GetContainer(ctx, peer.Name)
+		return err == nil && d.Status == runtime.StatusExited
+	})
+	if d.ExitCode != 7 || d.Health != "" {
+		t.Errorf("peer: exit %d, health %q", d.ExitCode, d.Health)
+	}
+	if _, err := rt.ContainerStats(ctx, peer.Name); err == nil {
+		t.Error("a stopped container counts as idle")
+	}
+	return d
+}
+
+// checkLifecycle returns the name of the container that crashed.
+func checkLifecycle(ctx context.Context, t *testing.T, rt runtime.Runtime) string {
+	t.Helper()
+	// A crash is no stop.
+	crash := runtime.ContainerSpec{
+		Name: "vt-contract-exit", Image: image, Network: network, Restart: "no", Args: []string{"sh", "-c", "sleep 2; exit 3"},
+	}
+	if err := rt.CreateContainer(ctx, crash); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := 1
+	if err := rt.StopContainer(ctx, service, runtime.StopOptions{Timeout: &stop}); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	// A start right after takes the mark of the stop away again, which does no
+	// harm: the container runs.
+	time.Sleep(2 * time.Second)
+	if err := rt.StartContainer(ctx, service); err != nil {
+		t.Errorf("start: %v", err)
+	}
+	if err := rt.StartContainer(ctx, service); err != nil {
+		t.Errorf("start a running container: %v", err)
+	}
+	if err := rt.RestartContainer(ctx, service, runtime.StopOptions{Timeout: &stop}); err != nil {
+		t.Errorf("restart: %v", err)
+	}
+	if err := rt.DeleteContainer(ctx, service, true); err != nil {
+		t.Errorf("delete: %v", err)
+	}
+	return crash.Name
+}
+
+func checkEvents(t *testing.T, seen <-chan runtime.ContainerEvent, d *runtime.ContainerDetails, crash string) {
+	t.Helper()
+	want := map[string]bool{
+		service + " start": false, service + " die": false, service + " stop": false, service + " destroy": false,
+		d.Name + " die": false, crash + " die": false,
+	}
+	missing := len(want)
+	for timer := time.After(20 * time.Second); missing > 0; {
+		select {
+		case e := <-seen:
+			if e.Name == crash && e.Type == runtime.EventStop {
+				t.Errorf("a crash reports a stop")
+			}
+			key := e.Name + " " + string(e.Type)
+			if found, ok := want[key]; ok && !found {
+				want[key], missing = true, missing-1
+			}
+			if key == d.Name+" die" && (e.Labels["exitCode"] != "7" || e.ContainerID != d.ID) {
+				t.Errorf("die event: %+v", e)
+			}
+		case <-timer:
+			t.Fatalf("events: %v", want)
+		}
+	}
+}
+
+func checkBuild(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	if err := rt.BuildImage(ctx, "localhost/vt-contract:latest", "FROM alpine:3\nRUN true\n"); err != nil {
+		t.Errorf("build: %v", err)
+	}
+	if in, err := rt.InspectImage(ctx, "localhost/vt-contract:latest"); err != nil || len(in.Cmd) == 0 {
+		t.Errorf("inspect image: %+v, %v", in, err)
+	}
+	if err := rt.BuildImage(ctx, "localhost/vt-contract:latest", "FROM alpine:3\nRUN exit 3\n"); err == nil {
+		t.Error("a failed build passes")
+	}
+}

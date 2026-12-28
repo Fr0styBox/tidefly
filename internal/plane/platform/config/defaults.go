@@ -1,6 +1,10 @@
 package config
 
-import "github.com/spf13/viper"
+import (
+	"github.com/spf13/viper"
+
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+)
 
 func setAppDefaults() {
 	viper.SetDefault("APP_ENV", "development")
@@ -23,7 +27,7 @@ func setRuntimeDefaults() {
 	viper.SetDefault("RUNTIME_TYPE", "docker")
 	viper.SetDefault("RUNTIME_SOCKET", "")
 	viper.SetDefault("DOCKER_SOCK", "/var/run/docker.sock")
-	viper.SetDefault("PODMAN_SOCK", "/run/user/1000/podman/podman.sock")
+	viper.SetDefault("PODMAN_SOCK", runtime.DefaultPodmanSocket())
 }
 
 func setTraefikDefaults() {

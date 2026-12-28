@@ -3,75 +3,46 @@ package podman
 import (
 	"context"
 	"fmt"
-	"net/url"
+
+	"github.com/codifystudios/podkit/api/types/container"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
+const cpuPeriod = 100_000 // microseconds
+
 func (p *Runtime) GetResources(ctx context.Context, containerID string) (*runtime.ResourceConfig, error) {
-	var inspect struct {
-		HostConfig *struct {
-			NanoCpus      *int64  `json:"NanoCpus"`
-			CPUQuota      *int64  `json:"CpuQuota"`
-			CPUPeriod     *uint64 `json:"CpuPeriod"`
-			Memory        *int64  `json:"Memory"`
-			MemorySwap    *int64  `json:"MemorySwap"`
-			RestartPolicy *struct {
-				Name              *string `json:"Name"`
-				MaximumRetryCount *int    `json:"MaximumRetryCount"`
-			} `json:"RestartPolicy"`
-		} `json:"HostConfig"`
-	}
-
-	code, err := p.c.getJSON(ctx, "/libpod/containers/"+escPath(containerID)+"/json", nil, &inspect)
+	in, err := p.inspect(ctx, containerID)
 	if err != nil {
-		return nil, fmt.Errorf("podman inspect for resources: %w", err)
+		return nil, err
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("podman inspect for resources: status %d", code)
-	}
-
-	cfg := &runtime.ResourceConfig{}
-	hc := inspect.HostConfig
-	if hc == nil {
-		cfg.DeployStrategy = "blue-green"
-		cfg.Replicas = 1
+	// Deploy strategy, replicas and autoscaling come from the manifest.
+	cfg := &runtime.ResourceConfig{DeployStrategy: "blue-green", Replicas: 1}
+	h := in.HostConfig
+	if h == nil {
 		return cfg, nil
 	}
-
-	if hc.NanoCpus != nil && *hc.NanoCpus > 0 {
-		cfg.CPUCores = float64(*hc.NanoCpus) / 1e9
-	} else if hc.CPUQuota != nil && *hc.CPUQuota > 0 {
-		period := int64(100_000)
-		if hc.CPUPeriod != nil && *hc.CPUPeriod > 0 {
-			period = int64(*hc.CPUPeriod)
+	switch {
+	case h.NanoCPUs > 0:
+		cfg.CPUCores = float64(h.NanoCPUs) / 1e9
+	case h.CPUQuota > 0:
+		period := h.CPUPeriod
+		if period == 0 {
+			period = cpuPeriod
 		}
-		cfg.CPUCores = float64(*hc.CPUQuota) / float64(period)
+		cfg.CPUCores = float64(h.CPUQuota) / float64(period)
 	}
-
-	if hc.Memory != nil && *hc.Memory > 0 {
-		cfg.MemoryMB = *hc.Memory / (1024 * 1024)
+	if h.Memory > 0 {
+		cfg.MemoryMB = h.Memory / (1024 * 1024)
 	}
-	if hc.MemorySwap != nil {
-		switch {
-		case *hc.MemorySwap == -1:
-			cfg.MemorySwapMB = -1
-		case *hc.MemorySwap > 0:
-			cfg.MemorySwapMB = *hc.MemorySwap / (1024 * 1024)
-		}
+	switch {
+	case h.MemorySwap == -1:
+		cfg.MemorySwapMB = -1
+	case h.MemorySwap > 0:
+		cfg.MemorySwapMB = h.MemorySwap / (1024 * 1024)
 	}
-	if hc.RestartPolicy != nil {
-		cfg.RestartPolicy = derefStr(hc.RestartPolicy.Name)
-		if hc.RestartPolicy.MaximumRetryCount != nil {
-			cfg.MaxRetries = *hc.RestartPolicy.MaximumRetryCount
-		}
-	}
-
-	// deploy_strategy, replicas and autoscaling are enriched by the HTTP handler
-	// layer from manifest.manifest_json — not from the runtime layer.
-	cfg.DeployStrategy = "blue-green"
-	cfg.Replicas = 1
-
+	cfg.RestartPolicy = h.RestartPolicy.Name
+	cfg.MaxRetries = int(h.RestartPolicy.MaximumRetryCount)
 	return cfg, nil
 }
 
@@ -80,132 +51,99 @@ func (p *Runtime) UpdateResources(
 ) (*runtime.UpdateResult, error) {
 	current, err := p.GetResources(ctx, containerID)
 	if err != nil {
-		return nil, fmt.Errorf("podman inspect for update: %w", err)
+		return nil, err
 	}
-
 	result := &runtime.UpdateResult{}
-	needsRestart := false
-
-	newMemBytes := cfg.MemoryMB * 1024 * 1024
-	if cfg.MemoryMB > 0 && current.MemoryMB > 0 && cfg.MemoryMB < current.MemoryMB {
-		needsRestart = true
-	}
-
-	type linuxResources struct {
-		CPU *struct {
-			Period *uint64 `json:"period,omitempty"`
-			Quota  *int64  `json:"quota,omitempty"`
-		} `json:"cpu,omitempty"`
-		Memory *struct {
-			Limit *int64 `json:"limit,omitempty"`
-			Swap  *int64 `json:"swap,omitempty"`
-		} `json:"memory,omitempty"`
-	}
-
-	body := linuxResources{}
+	limits := &container.ResourceLimits{}
 
 	if cfg.CPUCores > 0 {
-		body.CPU = &struct {
-			Period *uint64 `json:"period,omitempty"`
-			Quota  *int64  `json:"quota,omitempty"`
-		}{Period: new(uint64(100_000)), Quota: new(int64(cfg.CPUCores * 100_000))}
+		limits.CPU = &container.CPUResources{
+			Period: new(uint64(cpuPeriod)), Quota: new(int64(cfg.CPUCores * cpuPeriod)),
+		}
 		result.Applied = append(result.Applied, fmt.Sprintf("cpu=%.2f cores", cfg.CPUCores))
 	}
 
-	if cfg.MemoryMB >= 0 {
-		mem := &struct {
-			Limit *int64 `json:"limit,omitempty"`
-			Swap  *int64 `json:"swap,omitempty"`
-		}{}
-		if cfg.MemoryMB == 0 {
-			mem.Limit = new(int64(-1))
-			result.Applied = append(result.Applied, "memory=unlimited")
-		} else {
-			mem.Limit = &newMemBytes
-			result.Applied = append(result.Applied, fmt.Sprintf("memory=%d MB", cfg.MemoryMB))
+	bytes := cfg.MemoryMB * 1024 * 1024
+	switch {
+	case cfg.MemoryMB == 0:
+		limits.Memory = &container.MemoryResources{Limit: new(int64(-1))}
+		result.Applied = append(result.Applied, "memory=unlimited")
+	case cfg.MemoryMB > 0:
+		limits.Memory = &container.MemoryResources{Limit: &bytes}
+		result.Applied = append(result.Applied, fmt.Sprintf("memory=%d MB", cfg.MemoryMB))
+		switch cfg.MemorySwapMB {
+		case -1:
+			limits.Memory.Swap = new(int64(-1))
+			result.Applied = append(result.Applied, "swap=unlimited")
+		case 0:
+			limits.Memory.Swap = &bytes
+			result.Applied = append(result.Applied, "swap=disabled")
+		default:
+			limits.Memory.Swap = new(cfg.MemorySwapMB * 1024 * 1024)
+			result.Applied = append(result.Applied, fmt.Sprintf("swap=%d MB total", cfg.MemorySwapMB))
 		}
-		if cfg.MemoryMB > 0 {
-			switch cfg.MemorySwapMB {
-			case -1:
-				mem.Swap = new(int64(-1))
-				result.Applied = append(result.Applied, "swap=unlimited")
-			case 0:
-				mem.Swap = &newMemBytes
-				result.Applied = append(result.Applied, "swap=disabled")
-			default:
-				mem.Swap = new(cfg.MemorySwapMB * 1024 * 1024)
-				result.Applied = append(result.Applied, fmt.Sprintf("swap=%d MB total", cfg.MemorySwapMB))
-			}
-		}
-		body.Memory = mem
 	}
 
-	q := url.Values{}
+	opts := container.UpdateOptions{Resources: limits}
 	if cfg.RestartPolicy != "" {
-		q.Set("restartPolicy", cfg.RestartPolicy)
+		opts.RestartPolicy = cfg.RestartPolicy
 		if cfg.RestartPolicy == "on-failure" && cfg.MaxRetries > 0 {
-			q.Set("restartRetries", fmt.Sprintf("%d", cfg.MaxRetries))
+			opts.RestartRetries = new(uint64(cfg.MaxRetries))
 		}
-		result.Applied = append(result.Applied, fmt.Sprintf("restart=%s", cfg.RestartPolicy))
+		result.Applied = append(result.Applied, "restart="+cfg.RestartPolicy)
 	}
-
 	if cfg.DeployStrategy != "" {
-		result.Applied = append(result.Applied, fmt.Sprintf("strategy=%s", cfg.DeployStrategy))
+		result.Applied = append(result.Applied, "strategy="+cfg.DeployStrategy)
 	}
 	if cfg.Autoscaling != nil && cfg.Autoscaling.Enabled {
 		result.Applied = append(result.Applied, "autoscaling=on")
 	}
 
-	code, _, err := p.c.post(ctx, "/libpod/containers/"+escPath(containerID)+"/update", q, body)
-	if err != nil {
+	if err := p.c.ContainerUpdate(ctx, containerID, opts); err != nil {
 		return nil, fmt.Errorf("podman update resources: %w", err)
 	}
-	if code != 200 && code != 201 {
-		return nil, fmt.Errorf("podman update resources: status %d", code)
-	}
 
-	if needsRestart {
-		running, _ := p.isRunning(ctx, containerID)
-		if running {
-			restartCode, _, restartErr := p.c.post(
-				ctx, "/libpod/containers/"+escPath(containerID)+"/restart",
-				url.Values{"t": {"10"}}, nil,
-			)
-			if restartErr != nil {
-				return nil, fmt.Errorf("podman restart after memory reduction: %w", restartErr)
-			}
-			if restartCode != 204 {
-				return nil, fmt.Errorf("podman restart after memory reduction: status %d", restartCode)
+	// A running process keeps what it has until it starts again.
+	if cfg.MemoryMB > 0 && current.MemoryMB > 0 && cfg.MemoryMB < current.MemoryMB {
+		in, err := p.inspect(ctx, containerID)
+		if err != nil {
+			return nil, err
+		}
+		if in.State != nil && in.State.Running {
+			if err := p.RestartContainer(ctx, containerID, runtime.StopOptions{Timeout: new(10)}); err != nil {
+				return nil, err
 			}
 			result.RestartRequired = true
 		}
 	}
-
 	return result, nil
 }
 
 // resourceLimits is the OCI form of the bounds of a new container.
-func resourceLimits(r runtime.Resources) map[string]any {
-	const period = 100_000 // microseconds
-	memory, cpu := map[string]any{}, map[string]any{}
+func resourceLimits(r runtime.Resources) *container.ResourceLimits {
+	var memory container.MemoryResources
+	var cpu container.CPUResources
 	if r.Memory > 0 {
-		memory["limit"] = r.Memory
+		memory.Limit = &r.Memory
 	}
 	if r.MemoryReservation > 0 {
-		memory["reservation"] = r.MemoryReservation
+		memory.Reservation = &r.MemoryReservation
 	}
 	if r.CPUs > 0 {
-		cpu["quota"], cpu["period"] = int64(r.CPUs*period), period
+		cpu.Quota, cpu.Period = new(int64(r.CPUs*cpuPeriod)), new(uint64(cpuPeriod))
 	}
 	if r.CPUShares > 0 {
-		cpu["shares"] = r.CPUShares
+		cpu.Shares = new(uint64(r.CPUShares))
 	}
-	limits := map[string]any{}
-	if len(memory) > 0 {
-		limits["memory"] = memory
+	out := &container.ResourceLimits{}
+	if memory != (container.MemoryResources{}) {
+		out.Memory = &memory
 	}
-	if len(cpu) > 0 {
-		limits["cpu"] = cpu
+	if cpu != (container.CPUResources{}) {
+		out.CPU = &cpu
 	}
-	return limits
+	if out.Memory == nil && out.CPU == nil {
+		return nil
+	}
+	return out
 }

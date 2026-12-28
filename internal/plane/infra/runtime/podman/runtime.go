@@ -1,54 +1,72 @@
-// Package podman implements the Runtime interface using the Podman REST API.
+// Package podman implements the Runtime interface with the podkit SDK.
 package podman
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"net/url"
+
+	"github.com/codifystudios/podkit/client"
+	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/disk"
+	"github.com/shirou/gopsutil/v4/host"
+	"github.com/shirou/gopsutil/v4/mem"
+	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	"gorm.io/gorm"
 )
 
 type Runtime struct {
-	socketPath string
-	c          *client
-	db         *gorm.DB // optional — nil for plain runtime without DB
+	c  *client.Client
+	db *gorm.DB // optional — nil for plain runtime without DB
 }
 
 func New(socketPath string, db *gorm.DB) (*Runtime, error) {
 	if socketPath == "" {
-		socketPath = "/run/user/1000/podman/podman.sock"
+		socketPath = runtime.DefaultPodmanSocket()
 	}
-	return &Runtime{
-		socketPath: socketPath,
-		c:          newClient(socketPath),
-		db:         db,
-	}, nil
+	c, err := client.New(client.WithHost("unix://"+socketPath), client.WithAPIVersionNegotiation())
+	if err != nil {
+		return nil, fmt.Errorf("podman client: %w", err)
+	}
+	return &Runtime{c: c, db: db}, nil
 }
 
 func (p *Runtime) Type() runtime.RuntimeType { return runtime.RuntimePodman }
 
 func (p *Runtime) Ping(ctx context.Context) error {
-	resp, err := p.c.get(ctx, "/libpod/_ping", nil)
-	if err != nil {
+	if _, err := p.c.Ping(ctx); err != nil {
 		return fmt.Errorf("podman ping: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("podman ping: status %d", resp.StatusCode)
 	}
 	return nil
 }
 
-func (p *Runtime) ContainerStats(ctx context.Context, id string) (io.ReadCloser, error) {
-	resp, err := p.c.get(ctx, "/libpod/containers/"+escPath(id)+"/stats", url.Values{"stream": {"false"}})
+func (p *Runtime) SystemInfo(ctx context.Context) (runtime.SystemInfo, error) {
+	info, err := p.c.Info(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("podman stats: %w", err)
+		return runtime.SystemInfo{}, fmt.Errorf("podman system info: %w", err)
 	}
-	b, _ := io.ReadAll(resp.Body)
-	defer func() { _ = resp.Body.Close() }()
-	return io.NopCloser(bytes.NewReader(b)), nil
+	si := runtime.SystemInfo{RuntimeType: runtime.RuntimePodman}
+	if ver, err := p.c.ServerVersion(ctx); err == nil {
+		si.Version, si.APIVersion, si.OS, si.Architecture = ver.Version, ver.APIVersion, ver.Os, ver.Arch
+	}
+	cs := info.Store.Containers
+	si.ContainerCount, si.RunningCount = cs.Number, cs.Running
+	si.PausedCount, si.StoppedCount = cs.Paused, cs.Stopped
+
+	if pct, err := cpu.PercentWithContext(ctx, 0, false); err == nil && len(pct) > 0 {
+		si.CPUPercent = pct[0]
+	}
+	if vm, err := mem.VirtualMemoryWithContext(ctx); err == nil {
+		si.TotalMemory = int64(vm.Total)
+		si.MemTotalMB, si.MemUsedMB = int64(vm.Total/1024/1024), int64(vm.Used/1024/1024)
+		si.MemPercent = vm.UsedPercent
+	}
+	if du, err := disk.UsageWithContext(ctx, "/"); err == nil {
+		si.DiskTotalMB, si.DiskUsedMB = int64(du.Total/1024/1024), int64(du.Used/1024/1024)
+		si.DiskPercent = du.UsedPercent
+	}
+	if up, err := host.Uptime(); err == nil {
+		si.UptimeSeconds = up
+	}
+	return si, nil
 }

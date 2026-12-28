@@ -3,64 +3,37 @@ package podman
 import (
 	"context"
 	"fmt"
-	"time"
+
+	"github.com/codifystudios/podkit/api/types/volume"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
 func (p *Runtime) ListVolumes(ctx context.Context) ([]runtime.Volume, error) {
-	var raw []struct {
-		Name       *string           `json:"Name"`
-		Driver     *string           `json:"Driver"`
-		Mountpoint *string           `json:"Mountpoint"`
-		Labels     map[string]string `json:"Labels"`
-		CreatedAt  *string           `json:"CreatedAt"`
-	}
-
-	code, err := p.c.getJSON(ctx, "/libpod/volumes/json", nil, &raw)
+	list, err := p.c.VolumeList(ctx, volume.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("podman list volumes: %w", err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("podman list volumes: status %d", code)
-	}
-
-	result := make([]runtime.Volume, 0, len(raw))
-	for _, v := range raw {
+	result := make([]runtime.Volume, 0, len(list))
+	for _, v := range list {
+		if v.Labels[runtime.LabelInternal] == runtime.LabelTrue {
+			continue
+		}
 		labels := v.Labels
 		if labels == nil {
 			labels = map[string]string{}
 		}
-		if labels[runtime.LabelInternal] == runtime.LabelTrue {
-			continue
-		}
-
-		var createdAt time.Time
-		if v.CreatedAt != nil {
-			createdAt, _ = time.Parse(time.RFC3339, *v.CreatedAt)
-		}
-
-		result = append(
-			result, runtime.Volume{
-				Name:      derefStr(v.Name),
-				Driver:    derefStr(v.Driver),
-				Mountpath: derefStr(v.Mountpoint),
-				Labels:    labels,
-				CreatedAt: createdAt,
-			},
-		)
+		result = append(result, runtime.Volume{
+			Name: v.Name, Driver: v.Driver, Mountpath: v.Mountpoint, Labels: labels, CreatedAt: v.CreatedAt,
+		})
 	}
 	return result, nil
 }
 
 func (p *Runtime) CreateVolume(ctx context.Context, name string) error {
-	body := map[string]any{
-		"Name":           name,
-		"Driver":         "local",
-		"Label":          map[string]string{"tidefly-plane.managed": "true"},
-		"IgnoreIfExists": true,
-	}
-	_, _, err := p.c.postExpect(ctx, "/libpod/volumes/create", nil, body, 201)
+	_, err := p.c.VolumeCreate(ctx, volume.CreateOptions{
+		Name: name, Driver: "local", Labels: map[string]string{labelManaged: "true"}, IgnoreIfExists: true,
+	})
 	if err != nil {
 		return fmt.Errorf("podman create volume %q: %w", name, err)
 	}
@@ -68,12 +41,8 @@ func (p *Runtime) CreateVolume(ctx context.Context, name string) error {
 }
 
 func (p *Runtime) DeleteVolume(ctx context.Context, name string) error {
-	code, err := p.c.delete(ctx, "/libpod/volumes/"+escPath(name), nil)
-	if err != nil {
+	if err := p.c.VolumeRemove(ctx, name, volume.RemoveOptions{}); err != nil {
 		return fmt.Errorf("podman delete volume %q: %w", name, err)
-	}
-	if code != 200 && code != 204 {
-		return fmt.Errorf("podman delete volume %q: status %d", name, code)
 	}
 	return nil
 }

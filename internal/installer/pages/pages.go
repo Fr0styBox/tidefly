@@ -1,13 +1,19 @@
 // Package pages contains the TUI pages for the Tidefly installer.
 package pages
 
-import tea "github.com/charmbracelet/bubbletea"
+import (
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+)
+
+// PodmanSocket is the one of the user who runs the installer.
+var PodmanSocket = runtime.DefaultPodmanSocket()
 
 const (
 	EnvDevelopmentLocal = "development-local"
 	EnvProduction       = "production"
 	OSLinux             = "linux"
-	PodmanSocket        = "/run/user/1000/podman/podman.sock"
 	runtimePodman       = "podman"
 )
 
