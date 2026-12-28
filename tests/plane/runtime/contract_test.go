@@ -15,6 +15,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/docker"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/podman"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/remote"
 )
 
 // The contract holds for every runtime. It needs a real one:
@@ -40,7 +41,24 @@ func open(t *testing.T) runtime.Runtime {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if overWorker() {
+		return remote.New(loopback{rt}, rt.Type())
+	}
 	return rt
+}
+
+// overWorker runs the contract through the calls a plane sends to a worker,
+// which carry neither events nor consoles.
+func overWorker() bool { return os.Getenv("TEST_RUNTIME_REMOTE") != "" }
+
+type loopback struct{ rt runtime.Runtime }
+
+func (l loopback) Call(ctx context.Context, method string, args []byte) ([]byte, error) {
+	result, err := remote.Serve(ctx, l.rt, method, args)
+	if err != nil {
+		return nil, &remote.Error{Message: err.Error(), Kind: remote.Kind(err)}
+	}
+	return result, nil
 }
 
 const (
@@ -243,6 +261,9 @@ func (c *console) output() string {
 
 func checkExec(ctx context.Context, t *testing.T, rt runtime.Runtime) {
 	t.Helper()
+	if overWorker() {
+		return
+	}
 	ws := &console{in: make(chan []byte, 8)}
 	done := make(chan error, 1)
 	go func() { done <- rt.ExecAttach(ctx, service, ws) }()
@@ -360,6 +381,9 @@ func checkLifecycle(ctx context.Context, t *testing.T, rt runtime.Runtime) strin
 
 func checkEvents(t *testing.T, seen <-chan runtime.ContainerEvent, d *runtime.ContainerDetails, crash string) {
 	t.Helper()
+	if overWorker() {
+		return
+	}
 	// The service was stopped, restarted, stopped and deleted while running:
 	// each of the four times it died, and each time on request.
 	count := map[string]int{}
@@ -390,7 +414,7 @@ func checkEvents(t *testing.T, seen <-chan runtime.ContainerEvent, d *runtime.Co
 
 func checkOOM(ctx context.Context, t *testing.T, rt runtime.Runtime, seen <-chan runtime.ContainerEvent) {
 	t.Helper()
-	if !limited() {
+	if !limited() || overWorker() {
 		return
 	}
 	const name = "vt-contract-oom"

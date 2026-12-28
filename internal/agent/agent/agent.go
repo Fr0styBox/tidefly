@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/agent/config"
@@ -194,6 +195,7 @@ func (a *Agent) connect(ctx context.Context) error {
 		return fmt.Errorf("open stream: %w", err)
 	}
 
+	stream = &lockedStream{AgentService_ConnectClient: stream}
 	slog.Info("agent: stream opened, sending hello")
 
 	cores, memMB := capacity()
@@ -261,6 +263,19 @@ func (a *Agent) heartbeatLoop(ctx context.Context, stream agentpb.AgentService_C
 			)
 		}
 	}
+}
+
+// lockedStream lets the heartbeat and the commands send side by side, which a
+// stream alone does not allow.
+type lockedStream struct {
+	agentpb.AgentService_ConnectClient
+	sending sync.Mutex
+}
+
+func (s *lockedStream) Send(m *agentpb.AgentMessage) error {
+	s.sending.Lock()
+	defer s.sending.Unlock()
+	return s.AgentService_ConnectClient.Send(m)
 }
 
 // ── TLS ───────────────────────────────────────────────────────────────────────

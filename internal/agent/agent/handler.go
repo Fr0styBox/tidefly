@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/agent/config"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/remote"
 	agentpb "github.com/codifystudios/tidefly/internal/proto"
 	"github.com/google/uuid"
 )
@@ -77,9 +78,30 @@ func (h *CommandHandler) Handle(ctx context.Context, msg *agentpb.PlaneMessage) 
 		go h.handleAutoscale(ctx, msg.CommandId, p.Autoscale)
 		return nil
 
+	case *agentpb.PlaneMessage_Runtime:
+		// A pull or a stop must not hold up the next command.
+		go h.handleRuntime(ctx, msg.CommandId, p.Runtime)
+		return nil
+
 	default:
 		slog.Warn("agent: unknown command type", "type", fmt.Sprintf("%T", msg.Payload))
 		return nil
+	}
+}
+
+func (h *CommandHandler) handleRuntime(ctx context.Context, cmdID string, cmd *agentpb.CmdRuntime) {
+	result := &agentpb.RuntimeResult{CommandId: cmdID}
+	answer, err := remote.Serve(ctx, h.rt.rt, cmd.Method, cmd.Args)
+	if err != nil {
+		result.Error, result.ErrorKind = err.Error(), remote.Kind(err)
+	} else {
+		result.Result = answer
+	}
+	if err := h.stream.Send(&agentpb.AgentMessage{
+		MessageId: uuid.New().String(),
+		Payload:   &agentpb.AgentMessage_RuntimeResult{RuntimeResult: result},
+	}); err != nil {
+		slog.Warn("agent: answer not sent", "method", cmd.Method, "error", err)
 	}
 }
 

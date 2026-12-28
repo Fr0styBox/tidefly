@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -16,7 +17,9 @@ const commandTimeout = 30 * time.Second
 type WorkerConn struct {
 	workerID string
 	stream   proto.AgentService_ConnectServer
-	done     chan struct{}
+	// A stream takes one sender at a time.
+	sending sync.Mutex
+	done    chan struct{}
 
 	mu      sync.Mutex
 	pending map[string]*pendingCmd                     // commandID → pending
@@ -41,6 +44,13 @@ func newWorkerConn(workerID string, stream proto.AgentService_ConnectServer) *Wo
 // Send sends a command to the worker and waits for a result.
 // Returns the result or an error if the worker doesn't respond within timeout.
 func (c *WorkerConn) Send(msg *proto.PlaneMessage) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	return c.await(ctx, msg)
+}
+
+// await sends a command and waits for its result as long as ctx allows.
+func (c *WorkerConn) await(ctx context.Context, msg *proto.PlaneMessage) (any, error) {
 	p := &pendingCmd{
 		result: make(chan any, 1),
 		err:    make(chan error, 1),
@@ -56,7 +66,7 @@ func (c *WorkerConn) Send(msg *proto.PlaneMessage) (any, error) {
 		c.mu.Unlock()
 	}()
 
-	if err := c.stream.Send(msg); err != nil {
+	if err := c.SendNoWait(msg); err != nil {
 		return nil, fmt.Errorf("send command: %w", err)
 	}
 
@@ -65,8 +75,8 @@ func (c *WorkerConn) Send(msg *proto.PlaneMessage) (any, error) {
 		return result, nil
 	case err := <-p.err:
 		return nil, err
-	case <-time.After(commandTimeout):
-		return nil, fmt.Errorf("command %s timed out after %s", msg.CommandId, commandTimeout)
+	case <-ctx.Done():
+		return nil, fmt.Errorf("command %s: %w", msg.CommandId, ctx.Err())
 	case <-c.done:
 		return nil, fmt.Errorf("worker disconnected")
 	}
@@ -74,6 +84,8 @@ func (c *WorkerConn) Send(msg *proto.PlaneMessage) (any, error) {
 
 // SendNoWait sends a command and returns immediately (fire and forget).
 func (c *WorkerConn) SendNoWait(msg *proto.PlaneMessage) error {
+	c.sending.Lock()
+	defer c.sending.Unlock()
 	return c.stream.Send(msg)
 }
 

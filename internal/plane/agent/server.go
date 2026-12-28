@@ -147,7 +147,7 @@ func (s *Server) Connect(stream proto.AgentService_ConnectServer) error {
 		},
 	})
 
-	if err := s.handleHello(stream, &worker, peerIP); err != nil {
+	if err := s.handleHello(stream, conn, &worker, peerIP); err != nil {
 		return err
 	}
 
@@ -179,7 +179,7 @@ func (s *Server) Connect(stream proto.AgentService_ConnectServer) error {
 
 // ── message handling ──────────────────────────────────────────────────────────
 
-func (s *Server) handleHello(stream proto.AgentService_ConnectServer, worker *models.WorkerNode, ip string) error {
+func (s *Server) handleHello(stream proto.AgentService_ConnectServer, conn *WorkerConn, worker *models.WorkerNode, ip string) error {
 	msg, err := stream.Recv()
 	if err != nil {
 		return status.Error(codes.Internal, "failed to receive hello")
@@ -202,7 +202,7 @@ func (s *Server) handleHello(stream proto.AgentService_ConnectServer, worker *mo
 	}
 	s.db.Save(worker)
 
-	return stream.Send(
+	return conn.SendNoWait(
 		&proto.PlaneMessage{
 			CommandId: "hello-ack",
 			WorkerId:  worker.ID,
@@ -274,6 +274,9 @@ func (s *Server) handleMessage(
 
 	case *proto.AgentMessage_ScaleResult:
 		conn.resolveResult(p.ScaleResult.CommandId, p.ScaleResult)
+
+	case *proto.AgentMessage_RuntimeResult:
+		conn.resolveResult(p.RuntimeResult.CommandId, p.RuntimeResult)
 
 	case *proto.AgentMessage_Error:
 		slog.Error(

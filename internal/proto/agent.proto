@@ -36,6 +36,7 @@ message AgentMessage {
     DeployResult deploy_result = 16;
     HealResult heal_result = 17;
     ScaleResult scale_result = 18;
+    RuntimeResult runtime_result = 19;
     ErrorEvent error = 99;
   }
 }
@@ -55,6 +56,14 @@ message AgentHeartbeat {
   int32 container_count = 2;
   double cpu_percent = 3;
   double mem_percent = 4;
+}
+
+// RuntimeResult answers a CmdRuntime.
+message RuntimeResult {
+  string command_id = 1;
+  bytes result = 2;          // JSON
+  string error = 3;
+  string error_kind = 4;     // which known error it is, if any
 }
 
 message CommandAck {
@@ -156,6 +165,7 @@ message PlaneMessage {
     CmdBlueGreen blue_green = 21;
     CmdRollingUpdate rolling_update = 22;
     CmdAutoscale autoscale = 23;
+    CmdRuntime runtime = 24;
     PlaneAck ack = 99;
   }
 }
@@ -244,6 +254,12 @@ message CmdAutoscale {
   CmdDeploy deploy = 2;     // deploy spec (for scale-up new containers)
   int32 current_replicas = 3;
   int32 target_replicas = 4; // positive = scale up, lower = scale down
+}
+
+// CmdRuntime calls a method of the container runtime of the worker.
+message CmdRuntime {
+  string method = 1;
+  bytes args = 2;            // JSON
 }
 
 message CmdCollectMetrics {}

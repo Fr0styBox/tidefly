@@ -1,0 +1,151 @@
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+)
+
+// An answer has to fit into one message.
+const maxLogBytes = 3 << 20
+
+type handler func(context.Context, runtime.Runtime, request) (any, error)
+
+var handlers = map[string]handler{
+	methodPing: func(ctx context.Context, rt runtime.Runtime, _ request) (any, error) {
+		return nil, rt.Ping(ctx)
+	},
+	methodSystemInfo: func(ctx context.Context, rt runtime.Runtime, _ request) (any, error) {
+		return rt.SystemInfo(ctx)
+	},
+	methodListContainers: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return rt.ListContainers(ctx, r.All)
+	},
+	methodListAll: func(ctx context.Context, rt runtime.Runtime, _ request) (any, error) {
+		return rt.ListAllContainers(ctx)
+	},
+	methodGetContainer: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return rt.GetContainer(ctx, r.ID)
+	},
+	methodCreateContainer: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		if r.Spec == nil {
+			return nil, fmt.Errorf("no spec")
+		}
+		return nil, rt.CreateContainer(ctx, *r.Spec)
+	},
+	methodPullImage: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.PullImage(ctx, r.Name)
+	},
+	methodRefreshImage: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.RefreshImage(ctx, r.Name)
+	},
+	methodStartContainer: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.StartContainer(ctx, r.ID)
+	},
+	methodStopContainer: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.StopContainer(ctx, r.ID, stopOptions(r))
+	},
+	methodRestartContainer: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.RestartContainer(ctx, r.ID, stopOptions(r))
+	},
+	methodDeleteContainer: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.DeleteContainer(ctx, r.ID, r.Force)
+	},
+	methodContainerLogs: containerLogs,
+	methodContainerStats: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return rt.ContainerStats(ctx, r.ID)
+	},
+	methodBuildImage: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.BuildImage(ctx, r.Name, r.Dockerfile)
+	},
+	methodInspectImage: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return rt.InspectImage(ctx, r.Name)
+	},
+	methodGetResources: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return rt.GetResources(ctx, r.ID)
+	},
+	methodUpdateResources: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		if r.Resources == nil {
+			return nil, fmt.Errorf("no resources")
+		}
+		return rt.UpdateResources(ctx, r.ID, *r.Resources)
+	},
+	methodListImages: func(ctx context.Context, rt runtime.Runtime, _ request) (any, error) {
+		return rt.ListImages(ctx)
+	},
+	methodDeleteImage: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.DeleteImage(ctx, r.ID, r.Force)
+	},
+	methodListVolumes: func(ctx context.Context, rt runtime.Runtime, _ request) (any, error) {
+		return rt.ListVolumes(ctx)
+	},
+	methodCreateVolume: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.CreateVolume(ctx, r.Name)
+	},
+	methodDeleteVolume: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.DeleteVolume(ctx, r.Name)
+	},
+	methodListNetworks: func(ctx context.Context, rt runtime.Runtime, _ request) (any, error) {
+		return rt.ListNetworks(ctx)
+	},
+	methodGetNetwork: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return rt.GetNetwork(ctx, r.ID)
+	},
+	methodCreateNetwork: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.CreateNetwork(ctx, r.Name)
+	},
+	methodDeleteNetwork: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.DeleteNetwork(ctx, r.ID)
+	},
+	methodConnectNetwork: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.ConnectNetwork(ctx, r.ID, r.Network)
+	},
+	methodJoinNetwork: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		if r.Link == nil {
+			return nil, fmt.Errorf("no link")
+		}
+		return nil, rt.JoinNetwork(ctx, r.ID, *r.Link, r.Priority)
+	},
+	methodDisconnect: func(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+		return nil, rt.DisconnectNetwork(ctx, r.ID, r.Network)
+	},
+}
+
+// Serve runs one call of a Client on the runtime of the worker.
+func Serve(ctx context.Context, rt runtime.Runtime, method string, args []byte) ([]byte, error) {
+	handle, ok := handlers[method]
+	if !ok {
+		return nil, fmt.Errorf("%s: %w", method, ErrUnsupported)
+	}
+	var r request
+	if err := json.Unmarshal(args, &r); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", method, err)
+	}
+	result, err := handle(ctx, rt, r)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(result)
+}
+
+func stopOptions(r request) runtime.StopOptions {
+	if r.Stop == nil {
+		return runtime.StopOptions{}
+	}
+	return *r.Stop
+}
+
+func containerLogs(ctx context.Context, rt runtime.Runtime, r request) (any, error) {
+	if r.Logs == nil || r.Logs.Follow {
+		return nil, fmt.Errorf("follow logs: %w", ErrUnsupported)
+	}
+	logs, err := rt.ContainerLogs(ctx, r.ID, *r.Logs)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = logs.Close() }()
+	return io.ReadAll(io.LimitReader(logs, maxLogBytes))
+}

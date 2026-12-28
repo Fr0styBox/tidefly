@@ -79,7 +79,11 @@ jobs:
           PODMAN: sudo podman
         run: |
           case "$TARGET" in
-            docker) TEST_RUNTIME=docker go test -count=1 -v -run '^(TestContract|TestDeploy)$' ./tests/plane/runtime ./tests/agent ;;
+            docker)
+              TEST_RUNTIME=docker go test -count=1 -v -run '^(TestContract|TestDeploy)$' ./tests/plane/runtime ./tests/agent
+              # The same contract over the calls a plane sends to a worker.
+              TEST_RUNTIME=docker TEST_RUNTIME_REMOTE=1 go test -count=1 -v -run TestContract ./tests/plane/runtime
+              ;;
             docker-rootless) 
               # Ubuntu keeps user namespaces from unprivileged processes.
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
