@@ -183,3 +183,29 @@ func (p *Runtime) UpdateResources(
 
 	return result, nil
 }
+
+// resourceLimits is the OCI form of the bounds of a new container.
+func resourceLimits(r runtime.Resources) map[string]any {
+	const period = 100_000 // microseconds
+	memory, cpu := map[string]any{}, map[string]any{}
+	if r.Memory > 0 {
+		memory["limit"] = r.Memory
+	}
+	if r.MemoryReservation > 0 {
+		memory["reservation"] = r.MemoryReservation
+	}
+	if r.CPUs > 0 {
+		cpu["quota"], cpu["period"] = int64(r.CPUs*period), period
+	}
+	if r.CPUShares > 0 {
+		cpu["shares"] = r.CPUShares
+	}
+	limits := map[string]any{}
+	if len(memory) > 0 {
+		limits["memory"] = memory
+	}
+	if len(cpu) > 0 {
+		limits["cpu"] = cpu
+	}
+	return limits
+}

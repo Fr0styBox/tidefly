@@ -228,6 +228,12 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 			Cmd:          cmd,
 		},
 		&container.HostConfig{
+			Resources: container.Resources{
+				Memory:            spec.Resources.Memory,
+				MemoryReservation: spec.Resources.MemoryReservation,
+				NanoCPUs:          int64(spec.Resources.CPUs * 1e9),
+				CPUShares:         spec.Resources.CPUShares,
+			},
 			PortBindings:  portBindings,
 			Mounts:        mounts,
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(restart)},

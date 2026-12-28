@@ -401,6 +401,9 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		}
 	}
 	body["networks"] = networks
+	if limits := resourceLimits(spec.Resources); len(limits) > 0 {
+		body["resource_limits"] = limits
+	}
 	if len(cmd) > 0 {
 		body["command"] = cmd
 	}

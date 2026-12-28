@@ -14,14 +14,23 @@ type composeFile struct {
 }
 
 type composeService struct {
-	Image       string              `yaml:"image"`
-	Ports       []composePort       `yaml:"ports"`
-	Environment any                 `yaml:"environment"`
-	Volumes     []composeVolume     `yaml:"volumes"`
-	Restart     string              `yaml:"restart"`
-	DependsOn   any                 `yaml:"depends_on"`
-	Command     composeCommand      `yaml:"command"`
-	Healthcheck *composeHealthcheck `yaml:"healthcheck"`
+	Image          string              `yaml:"image"`
+	Ports          []composePort       `yaml:"ports"`
+	Environment    any                 `yaml:"environment"`
+	Volumes        []composeVolume     `yaml:"volumes"`
+	Restart        string              `yaml:"restart"`
+	DependsOn      any                 `yaml:"depends_on"`
+	Command        composeCommand      `yaml:"command"`
+	Healthcheck    *composeHealthcheck `yaml:"healthcheck"`
+	MemLimit       composeBytes        `yaml:"mem_limit"`
+	MemReservation composeBytes        `yaml:"mem_reservation"`
+	CPUs           composeCPUs         `yaml:"cpus"`
+	Deploy         struct {
+		Resources struct {
+			Limits       composeAmounts `yaml:"limits"`
+			Reservations composeAmounts `yaml:"reservations"`
+		} `yaml:"resources"`
+	} `yaml:"deploy"`
 }
 
 type composeHealthcheck struct {

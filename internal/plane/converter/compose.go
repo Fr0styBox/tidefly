@@ -72,10 +72,11 @@ func convertCompose(input ConvertInput) (*Result, error) {
 			},
 			Spec: manifest.ServiceSpec{
 				Container: manifest.ContainerSpec{
-					Image:   svc.Image,
-					Env:     env,
-					Volumes: volumes,
-					Command: svc.Command,
+					Image:     svc.Image,
+					Env:       env,
+					Volumes:   volumes,
+					Command:   svc.Command,
+					Resources: composeResources(svc),
 				},
 				Scaling: &manifest.ScalingSpec{
 					Replicas: 1,

@@ -59,6 +59,7 @@ func toContainerSpec(r *ResolvedManifest, networkName string, isPodman bool) run
 		Restart:     restart,
 		Network:     networkName,
 		Link:        r.Link,
+		Resources:   localResources(r.Container.Resources),
 	}
 }
 

@@ -74,7 +74,17 @@ type ContainerSpec struct {
 	// Alias is a second name of the container on Network.
 	Alias string
 	// Expose joins the proxy network as well.
-	Expose *NetworkLink
+	Expose    *NetworkLink
+	Resources Resources
+}
+
+// Resources bounds what a container may use. Zero means no bound.
+type Resources struct {
+	Memory int64 // hard limit in bytes
+	CPUs   float64
+	// What the container is promised when the host runs short.
+	MemoryReservation int64
+	CPUShares         int64
 }
 
 // NetworkLink is a network and the name of the container on it.

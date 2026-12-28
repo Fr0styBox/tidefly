@@ -51,7 +51,7 @@ type ContainerSpec struct {
 	Build     *BuildSpec    `json:"build,omitempty" yaml:"build,omitempty"`
 	Env       []EnvVar      `json:"env,omitempty" yaml:"env,omitempty"`
 	Volumes   []VolumeSpec  `json:"volumes,omitempty" yaml:"volumes,omitempty"`
-	Resources *ResourceSpec `json:"resources,omitempty" yaml:"resources,omitempty" doc:"Applied to services on workers only."`
+	Resources *ResourceSpec `json:"resources,omitempty" yaml:"resources,omitempty"`
 }
 
 type BuildSpec struct {

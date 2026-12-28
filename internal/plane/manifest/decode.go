@@ -55,8 +55,13 @@ func Normalize(data []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidManifest, err)
 	}
-	if s, ok := out.(*ServiceManifest); ok && s.Spec.Link != nil {
-		return "", fmt.Errorf("%w: unknown field %q", ErrInvalidManifest, "link")
+	if s, ok := out.(*ServiceManifest); ok {
+		if s.Spec.Link != nil {
+			return "", fmt.Errorf("%w: unknown field %q", ErrInvalidManifest, "link")
+		}
+		if err := checkResources(s.Spec.Container.Resources); err != nil {
+			return "", err
+		}
 	}
 	normalized, err := json.Marshal(out)
 	return string(normalized), err

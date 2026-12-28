@@ -96,8 +96,7 @@
           "type": "string"
         },
         "resources": {
-          "$ref": "#/$defs/ResourceSpec",
-          "description": "Applied to services on workers only."
+          "$ref": "#/$defs/ResourceSpec"
         },
         "volumes": {
           "items": {

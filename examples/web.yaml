@@ -13,6 +13,10 @@ spec:
     volumes:
       - name: web-content
         mountPath: /usr/share/nginx/html
+    resources:
+      memory: 64Mi
+      memoryLimit: 128Mi
+      cpuLimit: 500m
   expose:
     port: 80
     domain: web.example.com
