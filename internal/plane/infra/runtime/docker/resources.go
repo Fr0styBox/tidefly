@@ -36,13 +36,13 @@ func (d *Runtime) UpdateResources(
 		result.Applied = append(result.Applied, fmt.Sprintf("cpu=%.2f cores", cfg.CPUCores))
 	} else if cfg.CPUCores == 0 {
 		resources.NanoCPUs = 0
-		result.Applied = append(result.Applied, "cpu=unlimited")
+		result.Applied = append(result.Applied, unlimited("cpu", info.HostConfig.NanoCPUs))
 	}
 
 	if cfg.MemoryMB >= 0 {
 		resources.Memory = newMemBytes
 		if cfg.MemoryMB == 0 {
-			result.Applied = append(result.Applied, "memory=unlimited")
+			result.Applied = append(result.Applied, unlimited("memory", currentMemBytes))
 		} else {
 			result.Applied = append(result.Applied, fmt.Sprintf("memory=%d MB", cfg.MemoryMB))
 		}
@@ -140,4 +140,13 @@ func (d *Runtime) fitCPUs(ctx context.Context, r runtime.Resources) (cpus float6
 		return 0, 0, fmt.Errorf("docker info: %w", err)
 	}
 	return min(r.CPUs, float64(info.NCPU)), min(r.CPUShares, int64(info.NCPU)*1024), nil
+}
+
+// unlimited words the removal of a bound. Docker cannot lift one from a
+// container that runs; the next one is created without it.
+func unlimited(name string, current int64) string {
+	if current > 0 {
+		return name + "=unlimited after the next redeploy"
+	}
+	return name + "=unlimited"
 }
