@@ -3,43 +3,25 @@ package bootstrap
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5"
-	"github.com/riverqueue/river"
-	"gorm.io/gorm"
+	"go.uber.org/fx"
 
 	"github.com/codifystudios/tidefly/internal/plane/access"
-	"github.com/codifystudios/tidefly/internal/plane/admin"
-	"github.com/codifystudios/tidefly/internal/plane/agent"
 	"github.com/codifystudios/tidefly/internal/plane/auth"
-	"github.com/codifystudios/tidefly/internal/plane/backup"
-	"github.com/codifystudios/tidefly/internal/plane/container"
-	"github.com/codifystudios/tidefly/internal/plane/dashboard"
-	"github.com/codifystudios/tidefly/internal/plane/events"
-	"github.com/codifystudios/tidefly/internal/plane/git"
-	"github.com/codifystudios/tidefly/internal/plane/image"
-	applog "github.com/codifystudios/tidefly/internal/plane/log"
-	"github.com/codifystudios/tidefly/internal/plane/manifest"
+	"github.com/codifystudios/tidefly/internal/plane/httpx"
 	middleware2 "github.com/codifystudios/tidefly/internal/plane/middleware"
-	"github.com/codifystudios/tidefly/internal/plane/network"
-	"github.com/codifystudios/tidefly/internal/plane/notification"
-	"github.com/codifystudios/tidefly/internal/plane/project"
-	"github.com/codifystudios/tidefly/internal/plane/setup"
-	"github.com/codifystudios/tidefly/internal/plane/system"
-	"github.com/codifystudios/tidefly/internal/plane/template"
-	"github.com/codifystudios/tidefly/internal/plane/volume"
-	"github.com/codifystudios/tidefly/internal/plane/webhook"
-	"github.com/codifystudios/tidefly/internal/plane/ws"
-
-	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
-	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	"github.com/codifystudios/tidefly/internal/plane/platform/ca"
-	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
-	applogger "github.com/codifystudios/tidefly/internal/plane/platform/logger"
-	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
 )
+
+// FeatureRoutes collects what the feature modules provide.
+type FeatureRoutes struct {
+	fx.In
+
+	Routes []httpx.Routes `group:"routes"`
+}
 
 func jwtValidator(jwtSvc *auth.JWTService) func(string) (*middleware2.SessionUser, error) {
 	return func(token string) (*middleware2.SessionUser, error) {
@@ -55,27 +37,8 @@ func jwtValidator(jwtSvc *auth.JWTService) func(string) (*middleware2.SessionUse
 	}
 }
 
-func Register(
-	api huma.API,
-	r chi.Router,
-	jwtSvc *auth.JWTService,
-	tokenStore *auth.TokenStore,
-	rt runtime.Runtime,
-	db *gorm.DB,
-	log *applogger.Logger,
-	templateLoader *template.Loader,
-	notifSvc *notification.Service,
-	gitSvc *git.Service,
-	webhookSvc *webhook.Service,
-	riverClient *river.Client[pgx.Tx],
-	notifier *notification.Notifier,
-	metricsReg *metrics.Registry,
-	caService *ca.Service,
-	agentClient *agent.Client,
-	bus *eventbus.Bus,
-	ingressAdapter ingress.Adapter,
-	baseDomain string,
-) {
+// Register mounts the routes of all features.
+func Register(api huma.API, r chi.Router, jwtSvc *auth.JWTService, routes []httpx.Routes) {
 	access.SetUserReader(func(ctx context.Context) *access.UserInfo {
 		u := middleware2.UserFromHumaCtx(ctx)
 		if u == nil {
@@ -85,50 +48,23 @@ func Register(
 	})
 
 	validate := jwtValidator(jwtSvc)
-
-	setup.NewHandler(db).RegisterRoutes(api)
-
 	requireAuth := middleware2.RequireAuthHuma(api, validate)
 	requireAdmin := middleware2.RequireAdminHuma(api)
 	sseAuth := middleware2.RequireAuthSSE(validate)
 
-	mw := huma.Middlewares{requireAuth}
-	adminMw := huma.Middlewares{requireAuth, requireAdmin}
-
-	// ── WebSocket ─────────────────────────────────────────────────────────────
-	ws.NewHandler(bus, jwtSvc, log, metricsReg).RegisterRoutes(r)
-
-	// ── Events SSE ────────────────────────────────────────────────────────────
-	adminSSE := func(next http.Handler) http.Handler { return sseAuth(middleware2.RequireAdminHTTP(next)) }
-	events.NewHandler(rt).RegisterSSERoutes(r, adminSSE)
-
-	// ── Auth ──────────────────────────────────────────────────────────────────
-	r.Group(func(r chi.Router) {
-		r.Use(middleware2.RateLimitAuth())
-		auth.NewHandler(db, jwtSvc, tokenStore, log, baseDomain).RegisterRoutes(api, mw)
-	})
-
-	// ── REST ──────────────────────────────────────────────────────────────────
-	admin.NewHandler(db, log, notifier).RegisterRoutes(api, adminMw)
-	git.NewHandler(gitSvc, db, log, bus).RegisterRoutes(api, mw)
-	image.NewHandler(rt, db, bus).RegisterRoutes(api, mw, adminMw)
-	network.NewHandler(rt, log, db, bus).RegisterRoutes(api, mw, adminMw)
-	notification.NewHandler(notifSvc).RegisterRoutes(api, adminMw)
-	project.NewHandler(db, rt, log).RegisterRoutes(api, mw, adminMw)
-	template.NewHandler(templateLoader).RegisterRoutes(api, mw)
-	volume.NewHandler(rt, db, log, bus).RegisterRoutes(api, mw, adminMw)
-	manifest.NewHandler(db, riverClient, log, gitSvc, templateLoader, rt, ingressAdapter).RegisterRoutes(api, mw)
-	dashboard.NewHandler(rt, db, log, notifSvc, metricsReg).RegisterRoutes(api, mw)
-
-	// ── REST + SSE ────────────────────────────────────────────────────────────
-	agent.NewHandler(db, caService, agentClient, bus, log).RegisterRoutes(api, r, mw, adminMw, sseAuth)
-	backup.NewHandler(db).RegisterRoutes(api, r, mw, adminMw, sseAuth)
-	container.NewHandler(rt, db, log, bus).RegisterRoutes(api, r, mw, sseAuth)
-	applog.NewHandler(db).RegisterRoutes(api, r, mw, adminMw, sseAuth)
-	webhook.NewHandler(db, riverClient, log, webhookSvc).RegisterRoutes(api, r, mw)
-
-	// ── System ────────────────────────────────────────────────────────────────
-	sysh := system.NewHandler(rt, log, metricsReg, bus)
-	sysh.RegisterRoutes(api, mw, adminMw)
-	sysh.RegisterSSERoutes(r, sseAuth)
+	router := &httpx.Router{
+		API:    api,
+		Chi:    r,
+		Member: huma.Middlewares{requireAuth},
+		Admin:  huma.Middlewares{requireAuth, requireAdmin},
+		SSE:    sseAuth,
+		AdminSSE: func(next http.Handler) http.Handler {
+			return sseAuth(middleware2.RequireAdminHTTP(next))
+		},
+	}
+	// Fx gives a group in no particular order.
+	slices.SortFunc(routes, func(a, b httpx.Routes) int { return strings.Compare(a.Name, b.Name) })
+	for _, feature := range routes {
+		feature.Mount(router)
+	}
 }

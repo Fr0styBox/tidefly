@@ -8,14 +8,15 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/reconciler"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/agent"
-	"github.com/codifystudios/tidefly/internal/plane/auth"
 	"github.com/codifystudios/tidefly/internal/plane/git"
 	"github.com/codifystudios/tidefly/internal/plane/infra/database"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
@@ -32,8 +33,6 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	applogger "github.com/codifystudios/tidefly/internal/plane/platform/logger"
 	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
-	"github.com/codifystudios/tidefly/internal/plane/template"
-	"github.com/codifystudios/tidefly/internal/plane/webhook"
 )
 
 func ProvideConfig() (*config.Config, error) {
@@ -104,14 +103,6 @@ func ProvideRuntime(cfg *config.Config, db *gorm.DB) (runtime.Runtime, error) {
 	}
 }
 
-func ProvideJWTService(cfg *config.Config) *auth.JWTService {
-	return auth.NewJWTService(cfg.Auth.JWTSecret)
-}
-
-func ProvideTokenStore(db *gorm.DB) *auth.TokenStore {
-	return auth.NewTokenStore(db)
-}
-
 func ProvideTraefikProvider(cfg *config.Config, db *gorm.DB) *traefikprovider.Provider {
 	return traefikprovider.NewProvider(db, cfg.Traefik, cfg.IsDevelopment())
 }
@@ -120,32 +111,8 @@ func ProvideTraefikIngress() ingress.Adapter {
 	return traefikingress.NewAdapter()
 }
 
-func ProvideTemplateLoader() *template.Loader {
-	return template.NewLoader()
-}
-
 func ProvideEventBus() *eventbus.Bus {
 	return eventbus.New()
-}
-
-func ProvideNotificationService(db *gorm.DB, bus *eventbus.Bus) *notification.Service {
-	return notification.New(db, bus)
-}
-
-func ProvideNotifier(db *gorm.DB, log *applogger.Logger) *notification.Notifier {
-	return notification.NewNotifier(db, log)
-}
-
-func ProvideGitService(cfg *config.Config) *git.Service {
-	return git.NewService(cfg.App.SecretKey)
-}
-
-func ProvideWebhookService(cfg *config.Config, db *gorm.DB, log *applogger.Logger) *webhook.Service {
-	svc := webhook.NewService(cfg.App.SecretKey)
-	if err := svc.UpgradeSecrets(context.Background(), db); err != nil {
-		log.Error("webhook", "secret upgrade incomplete", err)
-	}
-	return svc
 }
 
 func ProvideMetricsRegistry() *metrics.Registry {
@@ -222,10 +189,7 @@ func ProvideCAService(cfg *config.Config, db *gorm.DB) (*ca.Service, error) {
 	return svc, nil
 }
 
-func ProvideAgentServer(cfg *config.Config, db *gorm.DB, caService *ca.Service, bus *eventbus.Bus) *agent.Server {
-	return agent.NewServer(db, caService, bus, ":"+cfg.App.AgentGRPCPort)
-}
-
-func ProvideAgentClient(srv *agent.Server) *agent.Client {
-	return agent.NewClient(srv.Registry())
+// ProvideRiverClient lets features queue jobs.
+func ProvideRiverClient(srv *jobs.Server) *river.Client[pgx.Tx] {
+	return srv.Client()
 }

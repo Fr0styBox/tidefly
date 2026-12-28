@@ -9,7 +9,7 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/agent"
 	"github.com/codifystudios/tidefly/internal/plane/auth"
-	"github.com/codifystudios/tidefly/internal/plane/git"
+	"github.com/codifystudios/tidefly/internal/plane/httpx"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	traefikprovider "github.com/codifystudios/tidefly/internal/plane/infra/traefik"
@@ -25,13 +25,9 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
 	"github.com/codifystudios/tidefly/internal/plane/reconciler"
 	"github.com/codifystudios/tidefly/internal/plane/system"
-	"github.com/codifystudios/tidefly/internal/plane/template"
-	"github.com/codifystudios/tidefly/internal/plane/webhook"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5"
-	"github.com/riverqueue/river"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 )
@@ -44,11 +40,7 @@ type App struct {
 	jwtSvc          *auth.JWTService
 	tokenStore      *auth.TokenStore
 	traefikProvider *traefikprovider.Provider
-	templateLd      *template.Loader
-	gitSvc          *git.Service
-	webhookSvc      *webhook.Service
 	jobServer       *jobs.Server
-	riverClient     *river.Client[pgx.Tx]
 	notifSvc        *notification.Service
 	notifierSvc     *notification.Notifier
 	metrics         *metrics.Registry
@@ -58,6 +50,7 @@ type App struct {
 	bus             *eventbus.Bus
 	ingress         ingress.Adapter
 	reconciler      *reconciler.Reconciler
+	routes          []httpx.Routes
 }
 
 func NewApp(
@@ -68,10 +61,7 @@ func NewApp(
 	jwtSvc *auth.JWTService,
 	tokenStore *auth.TokenStore,
 	traefikProv *traefikprovider.Provider,
-	templateLd *template.Loader,
 	notifSvc *notification.Service,
-	gitSvc *git.Service,
-	webhookSvc *webhook.Service,
 	jobServer *jobs.Server,
 	notifierSvc *notification.Notifier,
 	metricsReg *metrics.Registry,
@@ -81,6 +71,7 @@ func NewApp(
 	bus *eventbus.Bus,
 	ingressAdapter ingress.Adapter,
 	rec *reconciler.Reconciler,
+	routes FeatureRoutes,
 ) *App {
 	app := &App{
 		cfg:             cfg,
@@ -90,12 +81,8 @@ func NewApp(
 		jwtSvc:          jwtSvc,
 		tokenStore:      tokenStore,
 		traefikProvider: traefikProv,
-		templateLd:      templateLd,
 		notifSvc:        notifSvc,
-		gitSvc:          gitSvc,
-		webhookSvc:      webhookSvc,
 		jobServer:       jobServer,
-		riverClient:     jobServer.Client(),
 		notifierSvc:     notifierSvc,
 		metrics:         metricsReg,
 		caService:       caService,
@@ -104,6 +91,7 @@ func NewApp(
 		bus:             bus,
 		ingress:         ingressAdapter,
 		reconciler:      rec,
+		routes:          routes.Routes,
 	}
 
 	log.SetNotifier(
@@ -262,16 +250,7 @@ func (a *App) buildRouter() chi.Router {
 	humaAPI := humachi.New(r, humaConfig)
 	humaAPI.UseMiddleware(middleware2.InjectHumaContext())
 
-	Register(
-		humaAPI, r, a.jwtSvc, a.tokenStore, a.rt, a.db, a.log,
-		a.templateLd, a.notifSvc, a.gitSvc, a.webhookSvc,
-		a.riverClient, a.notifierSvc, a.metrics,
-		a.caService,
-		a.agentClient,
-		a.bus,
-		a.ingress,
-		a.cfg.Traefik.BaseDomain,
-	)
+	Register(humaAPI, r, a.jwtSvc, a.routes)
 
 	return r
 }

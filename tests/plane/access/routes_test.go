@@ -16,6 +16,9 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"go.uber.org/fx"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -23,9 +26,12 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/auth"
 	"github.com/codifystudios/tidefly/internal/plane/bootstrap"
 	"github.com/codifystudios/tidefly/internal/plane/infra/database"
+	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/codifystudios/tidefly/internal/plane/models"
+	"github.com/codifystudios/tidefly/internal/plane/platform/ca"
+	"github.com/codifystudios/tidefly/internal/plane/platform/config"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
 	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
@@ -107,8 +113,24 @@ func server(t *testing.T, rt runtime.Runtime) (chi.Router, huma.API, *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bootstrap.Register(api, r, auth.NewJWTService(secret), auth.NewTokenStore(db), rt, db, log,
-		nil, nil, nil, nil, nil, nil, metrics.New(), nil, nil, eventbus.New(), nil, "")
+	cfg := &config.Config{Auth: config.AuthConfig{JWTSecret: secret}}
+	app := fx.New(
+		fx.NopLogger,
+		fx.Supply(cfg, db, log, metrics.New(), eventbus.New()),
+		fx.Provide(
+			func() runtime.Runtime { return rt },
+			func() *river.Client[pgx.Tx] { return nil },
+			func() *ca.Service { return nil },
+			func() ingress.Adapter { return nil },
+		),
+		bootstrap.Features(),
+		fx.Invoke(func(features bootstrap.FeatureRoutes) {
+			bootstrap.Register(api, r, auth.NewJWTService(secret), features.Routes)
+		}),
+	)
+	if err := app.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return r, api, db
 }
 
