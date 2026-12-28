@@ -5,9 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/codifystudios/tidefly/internal/plane/agent"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
-	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
 	"github.com/codifystudios/tidefly/internal/plane/platform/config"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
@@ -42,14 +41,13 @@ type Server struct {
 func NewServer(
 	pool *pgxpool.Pool,
 	cfg config.JobsConfig,
-	rt runtime.Runtime,
+	n *nodes.Nodes,
 	db *gorm.DB,
 	log *logger.Logger,
 	notifSvc *notification.Service,
 	notifier *notification.Notifier,
 	metricsReg *metrics.Registry,
 	ingressAdapter ingress.Adapter,
-	agentClient *agent.Client,
 	sched *scheduler.Scheduler,
 	rec *reconciler.Reconciler,
 	bus *eventbus.Bus,
@@ -57,9 +55,9 @@ func NewServer(
 ) (*Server, error) {
 	workers := river.NewWorkers()
 
-	svc := newServiceWorkers(db, rt, ingressAdapter, log, notifSvc, notifier, agentClient, sched, bus)
+	svc := newServiceWorkers(db, n, ingressAdapter, log, notifSvc, notifier, sched, bus)
 	svc.secrets = secrets
-	sys := newSystemWorkers(db, rt, log, cfg, notifSvc, notifier, metricsReg, bus)
+	sys := newSystemWorkers(db, n.Local(), log, cfg, notifSvc, notifier, metricsReg, bus)
 
 	river.AddWorker(workers, &DeployWorker{h: svc})
 	river.AddWorker(workers, &RedeployWorker{h: svc})

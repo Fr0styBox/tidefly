@@ -20,13 +20,13 @@ type HealthCheckWorker struct {
 }
 
 func (w *HealthCheckWorker) Work(ctx context.Context, _ *river.Job[HealthCheckArgs]) error {
-	offline, err := CheckServices(ctx, w.h.db, w.h.rt)
+	offline, err := CheckServices(ctx, w.h.db, w.h.nodes.Local())
 	if err != nil {
 		return err
 	}
 	for _, svc := range offline {
-		if w.h.agentClient != nil && !w.h.agentClient.IsConnected(svc.WorkerID) {
-			w.h.log.Warn("jobs", fmt.Sprintf("worker %s offline for service %q", svc.WorkerID, svc.Name))
+		if _, err := w.h.nodes.Runtime(ctx, svc.WorkerID); err != nil {
+			w.h.log.Warn("jobs", fmt.Sprintf("service %q: %v", svc.Name, err))
 		}
 	}
 	return nil

@@ -28,46 +28,51 @@ func (h *ServiceWorkers) lock(serviceID string) (unlock func()) {
 // rollout replaces the containers of a service with what resolved describes,
 // by the strategy of the service.
 func (h *ServiceWorkers) rollout(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) error {
+	rt, err := h.runtimeOf(ctx, svc)
+	if err != nil {
+		return err
+	}
 	// The volume may have been assigned to another project since.
-	err := CheckVolumes(ctx, h.db, h.rt, svc.ProjectID, resolved.Container.Volumes)
+	err = CheckVolumes(ctx, h.db, rt, svc.ProjectID, resolved.Container.Volumes)
 	if err == nil {
 		err = ClaimVolumes(ctx, h.db, svc.ProjectID, resolved.Container.Volumes)
 	}
 	if err != nil {
 		return err
 	}
-	if svc.WorkerID != "" {
-		return h.deployOnWorker(ctx, svc, resolved)
-	}
 	if resolved.Build != nil {
-		if err := h.rebuild(ctx, svc, resolved.Build); err != nil {
+		if err := h.rebuild(ctx, rt, svc, resolved.Build); err != nil {
 			return err
 		}
 	}
 
-	network, err := manifest.Network(ctx, h.db, h.rt, svc.ProjectID)
+	network, err := manifest.Network(ctx, h.db, rt, svc.ProjectID)
 	if err != nil {
 		return err
 	}
 	if resolved.Scaling.Strategy == "blue-green" {
-		return deployBlueGreen(ctx, h, svc, resolved)
+		return deployBlueGreen(ctx, h, rt, svc, resolved)
 	}
-	if err := manifest.Free(ctx, h.db, h.rt, svc, svc.Name); err != nil {
+	if err := manifest.Free(ctx, h.db, rt, svc, svc.Name); err != nil {
 		return err
 	}
-	spec := manifest.Container(svc, resolved, svc.Name, network, h.rt.Type() == runtime.RuntimePodman)
+	spec := manifest.Container(svc, resolved, svc.Name, network, rt.Type() == runtime.RuntimePodman)
 	// Fetched first: a bad image leaves the running container alone.
-	if err := h.rt.PullImage(ctx, spec.Image); err != nil {
+	if err := rt.PullImage(ctx, spec.Image); err != nil {
 		return err
 	}
-	h.removeContainers(ctx, svc.ID)
-	if err := h.rt.CreateContainer(ctx, spec); err != nil {
+	if err := h.removeContainers(ctx, rt, svc); err != nil {
+		return err
+	}
+	if err := rt.CreateContainer(ctx, spec); err != nil {
 		return fmt.Errorf("create container: %w", err)
 	}
-	return nil
+	return manifest.RefreshPorts(ctx, h.db, rt, svc)
 }
 
-func (h *ServiceWorkers) rebuild(ctx context.Context, svc *models.Service, build *manifest.ResolvedBuild) error {
+func (h *ServiceWorkers) rebuild(
+	ctx context.Context, rt runtime.Runtime, svc *models.Service, build *manifest.ResolvedBuild,
+) error {
 	result := &converter.Result{BuildRequired: true, BuildTag: build.Tag}
 	if build.IsGit {
 		token, err := GitToken(h.db, h.secrets, svc.GitIntegrationID)
@@ -82,7 +87,7 @@ func (h *ServiceWorkers) rebuild(ctx context.Context, svc *models.Service, build
 	} else {
 		result.InlineDockerfile = build.DockerfileInline
 	}
-	if err := h.buildImage(ctx, result); err != nil {
+	if err := h.buildImage(ctx, rt, result); err != nil {
 		return fmt.Errorf("rebuild image: %w", err)
 	}
 	return nil

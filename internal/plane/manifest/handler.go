@@ -3,7 +3,6 @@ package manifest
 import (
 	"github.com/codifystudios/tidefly/internal/plane/git"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
-	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	applogger "github.com/codifystudios/tidefly/internal/plane/platform/logger"
 	"github.com/codifystudios/tidefly/internal/plane/template"
 	"github.com/jackc/pgx/v5"
@@ -25,11 +24,11 @@ func NewHandler(
 	log *applogger.Logger,
 	gitSvc *git.Service,
 	templateLd *template.Loader,
-	rt runtime.Runtime,
+	n Nodes,
 	ingressAdapter ingress.Adapter,
 ) *Handler {
 	return &Handler{
-		mgr:          NewManager(db, queue, log, gitSvc, rt, ingressAdapter),
+		mgr:          NewManager(db, queue, log, gitSvc, n, ingressAdapter),
 		db:           db,
 		integrations: git.NewStore(db),
 		log:          log,

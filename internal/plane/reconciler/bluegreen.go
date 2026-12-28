@@ -16,7 +16,7 @@ import (
 // 3. Switch Traefik traffic to new slot
 // 4. Remove old slot
 // On any failure after step 1, the new slot is removed and old slot remains active.
-func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) error {
+func (r *Reconciler) blueGreen(ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest) error {
 	currentSlot := svc.ActiveSlotName
 	newSlot := nextSlot(currentSlot)
 
@@ -24,23 +24,29 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 
 	r.log.Info("reconciler", fmt.Sprintf("blue-green: %q starting new slot=%s", svc.Name, newSlot))
 
-	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)
+	network, err := manifest.Network(ctx, r.db, rt, svc.ProjectID)
 	if err != nil {
 		return fmt.Errorf("blue-green: %w", err)
 	}
-	if err := manifest.Free(ctx, r.db, r.rt, svc, newName); err != nil {
+	if err := manifest.Free(ctx, r.db, rt, svc, newName); err != nil {
 		return fmt.Errorf("blue-green: %w", err)
 	}
-	spec := manifest.Container(svc, resolved, newName, network, r.rt.Type() == runtime.RuntimePodman)
+	spec := manifest.Container(svc, resolved, newName, network, rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 
-	if err := manifest.StartSlot(ctx, r.rt, spec); err != nil {
+	if err := manifest.StartSlot(ctx, rt, spec); err != nil {
 		return fmt.Errorf("blue-green: start %s slot, the old one stays: %w", newSlot, err)
 	}
 
 	r.log.Info("reconciler", fmt.Sprintf("blue-green: %q slot=%s healthy — switching traffic", svc.Name, newSlot))
 
-	if resolved.Expose.Domain != "" {
+	// Traefik finds the new slot of a worker by its port.
+	if err := manifest.Reroute(ctx, r.db, rt, svc, func(c runtime.Container) bool { return c.Name == newName }); err != nil {
+		_ = rt.DeleteContainer(context.WithoutCancel(ctx), newName, true)
+		return fmt.Errorf("blue-green: switch route, the old slot stays: %w", err)
+	}
+
+	if svc.WorkerID == "" && resolved.Expose.Domain != "" {
 		route := ingress.Route{
 			ServiceName: svc.Name,
 			Domain:      resolved.Expose.Domain,
@@ -49,17 +55,17 @@ func (r *Reconciler) blueGreen(ctx context.Context, svc *models.Service, resolve
 			WWW:         resolved.Expose.WWW,
 		}
 		if err := r.ingress.UpdateRoute(ctx, route); err != nil {
-			_ = r.rt.StopContainer(ctx, newName, runtime.StopOptions{})
-			_ = r.rt.DeleteContainer(ctx, newName, true)
+			_ = rt.StopContainer(ctx, newName, runtime.StopOptions{})
+			_ = rt.DeleteContainer(ctx, newName, true)
 			return fmt.Errorf("blue-green: traefik route switch failed, rolled back: %w", err)
 		}
 	}
 
 	// Everything else of the service goes, also what a heal left under its plain name.
-	if containers, err := r.rt.ListContainers(ctx, true); err == nil {
+	if containers, err := rt.ListContainers(ctx, true); err == nil {
 		for _, ct := range manifest.Others(containers, svc.ID.String(), newName) {
-			_ = r.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
-			_ = r.rt.DeleteContainer(ctx, ct.ID, true)
+			_ = rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
+			_ = rt.DeleteContainer(ctx, ct.ID, true)
 			r.log.Info("reconciler", fmt.Sprintf("blue-green: removed old container %q", ct.Name))
 		}
 	}

@@ -9,7 +9,6 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 )
 
-// redeployOnWorker replaces the containers of a service on its worker node.
 // finish records a successful redeploy and announces it.
 func (w *RedeployWorker) finish(svc *models.Service, raw *manifest.ServiceManifest, strategy string) {
 	updated, _ := json.Marshal(raw)

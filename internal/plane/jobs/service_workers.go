@@ -3,21 +3,21 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/codifystudios/tidefly/internal/plane/agent"
 	"github.com/codifystudios/tidefly/internal/plane/converter"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
+	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
-	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 	"gorm.io/gorm"
 )
@@ -98,10 +98,9 @@ type ServiceWorkers struct {
 	locks sync.Map // service ID to *sync.Mutex
 
 	db           *gorm.DB
-	rt           runtime.Runtime
+	nodes        *nodes.Nodes
 	ingress      ingress.Adapter
 	log          serviceLogger
-	agentClient  *agent.Client
 	scheduler    *scheduler.Scheduler
 	notifSvc     *notification.Service
 	notifier     *notification.Notifier
@@ -120,21 +119,19 @@ type serviceLogger interface {
 
 func newServiceWorkers(
 	db *gorm.DB,
-	rt runtime.Runtime,
+	n *nodes.Nodes,
 	ing ingress.Adapter,
 	log serviceLogger,
 	notifSvc *notification.Service,
 	notifier *notification.Notifier,
-	agentClient *agent.Client,
 	sched *scheduler.Scheduler,
 	bus *eventbus.Bus,
 ) *ServiceWorkers {
 	return &ServiceWorkers{
 		db:           db,
-		rt:           rt,
+		nodes:        n,
 		ingress:      ing,
 		log:          log,
-		agentClient:  agentClient,
 		scheduler:    sched,
 		notifSvc:     notifSvc,
 		notifier:     notifier,
@@ -168,19 +165,26 @@ func (h *ServiceWorkers) markFailed(svc *models.Service, err error) {
 	}
 }
 
+// runtimeOf is the runtime of the server the service runs on.
+func (h *ServiceWorkers) runtimeOf(ctx context.Context, svc *models.Service) (runtime.Runtime, error) {
+	return h.nodes.Runtime(ctx, svc.WorkerID)
+}
+
 // removeContainers removes the containers of one service. Names are chosen by
 // users, so only the ID label identifies them.
-func (h *ServiceWorkers) removeContainers(ctx context.Context, serviceID uuid.UUID) {
-	containers, err := h.rt.ListContainers(ctx, true)
+func (h *ServiceWorkers) removeContainers(ctx context.Context, rt runtime.Runtime, svc *models.Service) error {
+	containers, err := rt.ListContainers(ctx, true)
 	if err != nil {
-		return
+		return fmt.Errorf("list containers: %w", err)
 	}
+	var failed []error
 	for _, ct := range containers {
-		if ct.Labels["tidefly.service-id"] == serviceID.String() {
-			_ = h.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
-			_ = h.rt.DeleteContainer(ctx, ct.ID, true)
+		if ct.Labels["tidefly.service-id"] == svc.ID.String() {
+			_ = rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
+			failed = append(failed, rt.DeleteContainer(ctx, ct.ID, true))
 		}
 	}
+	return errors.Join(append(failed, manifest.RefreshPorts(ctx, h.db, rt, svc))...)
 }
 
 func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service) error {
@@ -195,34 +199,43 @@ func (h *ServiceWorkers) restartService(ctx context.Context, svc *models.Service
 	if err != nil {
 		return fmt.Errorf("resolve: %w", err)
 	}
-	primaryNet, err := manifest.Network(ctx, h.db, h.rt, svc.ProjectID)
+	rt, err := h.runtimeOf(ctx, svc)
 	if err != nil {
 		return err
 	}
-	if err := manifest.Free(ctx, h.db, h.rt, svc, svc.Name); err != nil {
+	primaryNet, err := manifest.Network(ctx, h.db, rt, svc.ProjectID)
+	if err != nil {
 		return err
 	}
-	isPodman := h.rt.Type() == runtime.RuntimePodman
+	if err := manifest.Free(ctx, h.db, rt, svc, svc.Name); err != nil {
+		return err
+	}
+	isPodman := rt.Type() == runtime.RuntimePodman
 	spec := manifest.Container(svc, resolved, svc.Name, primaryNet, isPodman)
-	if err := h.rt.PullImage(ctx, spec.Image); err != nil {
+	if err := rt.PullImage(ctx, spec.Image); err != nil {
 		return err
 	}
-	h.removeContainers(ctx, svc.ID)
+	if err := h.removeContainers(ctx, rt, svc); err != nil {
+		return err
+	}
 
 	time.Sleep(2 * time.Second)
-	return h.rt.CreateContainer(ctx, spec)
+	if err := rt.CreateContainer(ctx, spec); err != nil {
+		return err
+	}
+	return manifest.RefreshPorts(ctx, h.db, rt, svc)
 }
 
-func (h *ServiceWorkers) buildImage(ctx context.Context, result *converter.Result) error {
+func (h *ServiceWorkers) buildImage(ctx context.Context, rt runtime.Runtime, result *converter.Result) error {
 	switch {
 	case result.BuildContext != nil:
 		df := result.DockerfilePath
 		if df == "" {
 			df = "Dockerfile"
 		}
-		return h.rt.BuildImageFromContext(ctx, result.BuildTag, df, result.BuildContext)
+		return rt.BuildImageFromContext(ctx, result.BuildTag, df, result.BuildContext)
 	case result.InlineDockerfile != "":
-		return h.rt.BuildImage(ctx, result.BuildTag, result.InlineDockerfile)
+		return rt.BuildImage(ctx, result.BuildTag, result.InlineDockerfile)
 	default:
 		return fmt.Errorf("no build context or dockerfile")
 	}
@@ -367,42 +380,19 @@ func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) err
 		return err
 	}
 
-	if svc.WorkerID != "" {
-		if err := w.h.removeFromWorker(ctx, &svc); err != nil {
-			return err
-		}
+	rt, err := w.h.runtimeOf(ctx, &svc)
+	if errors.Is(err, nodes.ErrGone) {
+		w.h.log.Warn("jobs", fmt.Sprintf("containers of %q stay on its removed worker: %v", svc.Name, err))
 		return w.forget(ctx, &svc)
 	}
-
-	var images, volumes []string
-	if containers, err := w.h.rt.ListContainers(ctx, true); err == nil {
-		for _, ct := range containers {
-			if ct.Labels["tidefly.service"] != svc.Name {
-				continue
-			}
-			if ct.Image != "" {
-				images = append(images, ct.Image)
-			}
-			if details, err := w.h.rt.GetContainer(ctx, ct.ID); err == nil {
-				for _, m := range details.Mounts {
-					if m.Source != "" {
-						volumes = append(volumes, m.Source)
-					}
-				}
-			}
-		}
-	}
-
-	w.h.removeContainers(ctx, svc.ID)
-	w.h.removeStackNetwork(ctx, &svc)
-	if err := w.forget(ctx, &svc); err != nil {
+	if err != nil {
 		return err
 	}
-
-	if len(images) > 0 || len(volumes) > 0 {
-		w.h.log.Info("jobs", fmt.Sprintf("delete: skipping cleanup enqueue for %q (no client in worker)", svc.Name))
+	if err := w.h.removeContainers(ctx, rt, &svc); err != nil {
+		return err
 	}
-	return nil
+	w.h.removeStackNetwork(ctx, rt, &svc)
+	return w.forget(ctx, &svc)
 }
 
 // forget removes the route and the record of a deleted service.
@@ -434,7 +424,9 @@ type CleanupWorker struct {
 
 func (w *CleanupWorker) Work(ctx context.Context, job *river.Job[CleanupArgs]) error {
 	p := job.Args
-	allContainers, err := w.h.rt.ListContainers(ctx, true)
+	// Images and volumes of the plane, workers clean up their own.
+	rt := w.h.nodes.Local()
+	allContainers, err := rt.ListContainers(ctx, true)
 	if err != nil {
 		return fmt.Errorf("cleanup: list containers: %w", err)
 	}
@@ -445,7 +437,7 @@ func (w *CleanupWorker) Work(ctx context.Context, job *river.Job[CleanupArgs]) e
 			continue
 		}
 		usedImages[ct.Image] = struct{}{}
-		if details, err := w.h.rt.GetContainer(ctx, ct.ID); err == nil {
+		if details, err := rt.GetContainer(ctx, ct.ID); err == nil {
 			for _, m := range details.Mounts {
 				if m.Source != "" {
 					usedVolumes[m.Source] = struct{}{}
@@ -457,7 +449,7 @@ func (w *CleanupWorker) Work(ctx context.Context, job *river.Job[CleanupArgs]) e
 		if _, inUse := usedVolumes[vol]; inUse {
 			continue
 		}
-		if err := w.h.rt.DeleteVolume(ctx, vol); err != nil {
+		if err := rt.DeleteVolume(ctx, vol); err != nil {
 			if strings.Contains(err.Error(), "volume is in use") || strings.Contains(err.Error(), "409") {
 				continue
 			}
@@ -468,7 +460,7 @@ func (w *CleanupWorker) Work(ctx context.Context, job *river.Job[CleanupArgs]) e
 		if _, inUse := usedImages[img]; inUse {
 			continue
 		}
-		if err := w.h.rt.DeleteImage(ctx, img, false); err != nil {
+		if err := rt.DeleteImage(ctx, img, false); err != nil {
 			w.h.log.Warn("jobs", fmt.Sprintf("cleanup: failed to delete image %q: %v", img, err))
 		}
 	}
@@ -501,45 +493,24 @@ func (w *HealWorker) Work(ctx context.Context, job *river.Job[HealArgs]) error {
 
 	time.Sleep(2 * time.Second)
 
-	// Containers of a worker are not listed here; its reconciler marks them stopped.
-	up := 1
-	if svc.WorkerID == "" {
-		list, err := w.h.rt.ListContainers(ctx, true)
-		if err != nil {
-			return fmt.Errorf("list containers: %w", err)
-		}
-		up = manifest.Up(list, svc.Name)
+	rt, err := w.h.runtimeOf(ctx, &svc)
+	if errors.Is(err, nodes.ErrOffline) || errors.Is(err, nodes.ErrGone) {
+		w.h.log.Info("jobs", fmt.Sprintf("self-heal: skipping %q: %v", p.ServiceName, err))
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	list, err := rt.ListContainers(ctx, true)
+	if err != nil {
+		return fmt.Errorf("list containers: %w", err)
+	}
+	up := manifest.Up(list, svc.Name)
 	if down, err := manifest.LeftDown(ctx, w.h.db, &svc, up, false); down || err != nil {
 		return err
 	}
 
-	if svc.WorkerID != "" && w.h.agentClient != nil && w.h.agentClient.IsConnected(svc.WorkerID) {
-		var raw manifest.ServiceManifest
-		if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
-			return fmt.Errorf("unmarshal manifest: %w", err)
-		}
-		resolved, err := manifest.Resolve(&raw)
-		if err != nil {
-			return fmt.Errorf("resolve: %w", err)
-		}
-		deployCmd := manifest.ToCmdDeploy(&svc, resolved, 0)
-		res, err := w.h.agentClient.SendHeal(ctx, svc.WorkerID, svc.Name, p.Reason, deployCmd)
-		if err != nil {
-			w.h.db.Model(&svc).Update("status", models.ServiceStatusFailed)
-			w.h.notifyHealFailed(ctx, svc.Name, err)
-			return fmt.Errorf("worker self-heal %q: %w", p.ServiceName, err)
-		}
-		updates := map[string]any{"status": models.ServiceStatusRunning}
-		if res != nil && res.AssignedPort > 0 {
-			updates["assigned_port"] = res.AssignedPort
-		}
-		w.h.db.Model(&svc).Updates(updates)
-		w.h.notifyHealRecovered(ctx, svc.Name)
-		return nil
-	}
-
-	if containers, err := w.h.rt.ListContainers(ctx, true); err == nil {
+	if containers, err := rt.ListContainers(ctx, true); err == nil {
 		for _, ct := range containers {
 			if ct.Labels["tidefly.service"] == p.ServiceName && !runtime.NeedsRestart(ct.Status) {
 				w.h.log.Info("jobs", fmt.Sprintf("self-heal: %q already recovered", p.ServiceName))
@@ -640,8 +611,7 @@ func (w *AutoscaleWorker) Work(ctx context.Context, _ *river.Job[AutoscaleArgs])
 }
 
 func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Service) error {
-	// The containers of a worker cannot be scaled from here yet.
-	if svc.ManifestJSON == "" || svc.WorkerID != "" {
+	if svc.ManifestJSON == "" {
 		return nil
 	}
 	var raw manifest.ServiceManifest
@@ -660,7 +630,14 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 	now := time.Now()
 	entry := w.h.scaleHistory.get(svc.Name)
 
-	containers, err := w.h.rt.ListContainers(ctx, false)
+	rt, err := w.h.runtimeOf(ctx, svc)
+	if errors.Is(err, nodes.ErrOffline) || errors.Is(err, nodes.ErrGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	containers, err := rt.ListContainers(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -677,7 +654,7 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 	var totalCPU, totalMem float64
 	var measured int
 	for _, ct := range svcContainers {
-		m, err := readContainerStats(ctx, w.h.rt, ct.ID)
+		m, err := readContainerStats(ctx, rt, ct.ID)
 		if err != nil {
 			continue
 		}
@@ -705,7 +682,7 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 		if now.Sub(entry.lastScaleUp) < scaleUpCooldown {
 			return nil
 		}
-		if err := w.scaleUp(ctx, svc, resolved, current); err != nil {
+		if err := w.scaleUp(ctx, rt, svc, resolved, current); err != nil {
 			return err
 		}
 		entry.lastScaleUp = now
@@ -721,7 +698,7 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 		if now.Sub(entry.belowThresholdSince) < scaleDownCooldown {
 			return nil
 		}
-		if err := w.scaleDown(ctx, svcContainers, svc.Name, current); err != nil {
+		if err := w.scaleDown(ctx, rt, svc, svcContainers, current); err != nil {
 			return err
 		}
 		entry.lastScaleDown = now
@@ -737,25 +714,32 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 	return nil
 }
 
-func (w *AutoscaleWorker) scaleUp(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest, current int) error {
-	network, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
+func (w *AutoscaleWorker) scaleUp(
+	ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest, current int,
+) error {
+	network, err := manifest.Network(ctx, w.h.db, rt, svc.ProjectID)
 	if err != nil {
 		return err
 	}
-	name, err := manifest.NextReplica(ctx, w.h.db, w.h.rt, svc)
+	name, err := manifest.NextReplica(ctx, w.h.db, rt, svc)
 	if err != nil {
 		return err
 	}
-	spec := manifest.Container(svc, resolved, name, network, w.h.rt.Type() == runtime.RuntimePodman)
+	spec := manifest.Container(svc, resolved, name, network, rt.Type() == runtime.RuntimePodman)
 	w.h.log.Info("jobs", fmt.Sprintf("autoscale UP: %s %d→%d", svc.Name, current, current+1))
-	return w.h.rt.CreateContainer(ctx, spec)
+	if err := rt.CreateContainer(ctx, spec); err != nil {
+		return err
+	}
+	return manifest.RefreshPorts(ctx, w.h.db, rt, svc)
 }
 
-func (w *AutoscaleWorker) scaleDown(ctx context.Context, containers []runtime.Container, serviceName string, current int) error {
+func (w *AutoscaleWorker) scaleDown(
+	ctx context.Context, rt runtime.Runtime, svc *models.Service, containers []runtime.Container, current int,
+) error {
 	var toRemove *runtime.Container
 	for i := range containers {
 		ct := &containers[i]
-		if ct.Name == serviceName {
+		if ct.Name == svc.Name {
 			continue
 		}
 		if toRemove == nil || ct.Name > toRemove.Name {
@@ -765,7 +749,10 @@ func (w *AutoscaleWorker) scaleDown(ctx context.Context, containers []runtime.Co
 	if toRemove == nil {
 		return nil
 	}
-	w.h.log.Info("jobs", fmt.Sprintf("autoscale DOWN: %s %d→%d (removing %s)", serviceName, current, current-1, toRemove.Name))
-	_ = w.h.rt.StopContainer(ctx, toRemove.ID, runtime.StopOptions{})
-	return w.h.rt.DeleteContainer(ctx, toRemove.ID, true)
+	w.h.log.Info("jobs", fmt.Sprintf("autoscale DOWN: %s %d→%d (removing %s)", svc.Name, current, current-1, toRemove.Name))
+	if err := manifest.Reroute(ctx, w.h.db, rt, svc, func(c runtime.Container) bool { return c.ID != toRemove.ID }); err != nil {
+		return err
+	}
+	_ = rt.StopContainer(ctx, toRemove.ID, runtime.StopOptions{})
+	return rt.DeleteContainer(ctx, toRemove.ID, true)
 }

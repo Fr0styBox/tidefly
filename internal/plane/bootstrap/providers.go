@@ -6,6 +6,7 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/hosts"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
+	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/reconciler"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
 	"github.com/jackc/pgx/v5"
@@ -119,15 +120,18 @@ func ProvideMetricsRegistry() *metrics.Registry {
 	return metrics.New()
 }
 
+func ProvideNodes(db *gorm.DB, rt runtime.Runtime, client *agent.Client) *nodes.Nodes {
+	return nodes.New(db, rt, client)
+}
+
 func ProvideReconciler(
 	db *gorm.DB,
-	rt runtime.Runtime,
+	n *nodes.Nodes,
 	ing ingress.Adapter,
 	notifSvc *notification.Service,
 	log *applogger.Logger,
-	agentClient *agent.Client,
 ) *reconciler.Reconciler {
-	return reconciler.New(db, rt, ing, notifSvc, log, agentClient)
+	return reconciler.New(db, n, ing, notifSvc, log)
 }
 
 func ProvideScheduler(db *gorm.DB) *scheduler.Scheduler {
@@ -137,14 +141,13 @@ func ProvideScheduler(db *gorm.DB) *scheduler.Scheduler {
 func ProvideJobServer(
 	cfg *config.Config,
 	pool *pgxpool.Pool,
-	rt runtime.Runtime,
+	n *nodes.Nodes,
 	db *gorm.DB,
 	log *applogger.Logger,
 	notifSvc *notification.Service,
 	notifier *notification.Notifier,
 	metricsReg *metrics.Registry,
 	ingressAdapter ingress.Adapter,
-	agentClient *agent.Client,
 	sched *scheduler.Scheduler,
 	rec *reconciler.Reconciler,
 	bus *eventbus.Bus,
@@ -170,7 +173,7 @@ func ProvideJobServer(
 		return nil, fmt.Errorf("reserve domains: %w", err)
 	}
 
-	srv, err := jobs.NewServer(pool, cfg.Jobs, rt, db, log, notifSvc, notifier, metricsReg, ingressAdapter, agentClient, sched, rec, bus, gitSvc)
+	srv, err := jobs.NewServer(pool, cfg.Jobs, n, db, log, notifSvc, notifier, metricsReg, ingressAdapter, sched, rec, bus, gitSvc)
 	if err != nil {
 		return nil, err
 	}

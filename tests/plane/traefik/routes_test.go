@@ -138,3 +138,35 @@ func TestTraefikDashboardIsOnTheDashboardHost(t *testing.T) {
 		}
 	}
 }
+
+// Every replica on a worker gets a share, also while a new version comes up.
+func TestWorkerRoutesLeadToEveryPort(t *testing.T) {
+	db := open(t)
+	worker := &models.WorkerNode{ID: uuid.NewString(), Name: uuid.NewString(), LastSeenIP: "2001:db8::7"}
+	if err := db.Create(worker).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Unscoped().Delete(worker) })
+	svc := exposed(t, db, "w"+uuid.NewString(), uuid.NewString()+".example.org")
+	svc.WorkerID, svc.WorkerPorts = worker.ID, []int32{32001, 32002}
+	svc.Status, svc.PublicURL = models.ServiceStatusDeploying, "https://w.example.org"
+	if err := db.Save(svc).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := traefik.NewProvider(db, config.TraefikConfig{}, false).Generate(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for id, s := range cfg.HTTP.Services {
+		if strings.Contains(id, svc.ID.String()) {
+			for _, server := range s.LoadBalancer.Servers {
+				got = append(got, server.URL)
+			}
+		}
+	}
+	if want := []string{"http://[2001:db8::7]:32001", "http://[2001:db8::7]:32002"}; !slices.Equal(got, want) {
+		t.Errorf("servers = %v", got)
+	}
+}

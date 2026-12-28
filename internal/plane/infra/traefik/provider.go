@@ -5,8 +5,10 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/codifystudios/tidefly/internal/plane/models"
@@ -156,12 +158,11 @@ func (p *Provider) Generate(ctx context.Context) (*TraefikConfig, error) {
 
 	// Service routes from DB — parse expose config from ManifestJSON.
 	// A public URL marks a service that was deployed once. It keeps its route
-	// while it is rebuilt or after that failed, unless it was stopped. On a
-	// worker the last known port may be another container's by then.
+	// while it is rebuilt or after that failed, unless it was stopped.
 	var services []models.Service
 	if err := p.db.WithContext(ctx).
 		Where("manifest_service = ? AND manifest_json != ''", true).
-		Where("status = ? OR (status <> ? AND public_url <> '' AND worker_id = '')",
+		Where("status = ? OR (status <> ? AND public_url <> '')",
 			models.ServiceStatusRunning, models.ServiceStatusStopped).
 		Order("created_at").
 		Find(&services).Error; err != nil {
@@ -179,24 +180,29 @@ func (p *Provider) Generate(ctx context.Context) (*TraefikConfig, error) {
 		routerID := "app-" + sanitize(svc.Name) + "-" + svc.ID.String()
 		serviceID := routerID + "-svc"
 
-		var upstream string
+		var servers []Server
 		if svc.WorkerID != "" {
-			// Worker-hosted: Traefik can't resolve the container by Docker
-			// network name across hosts, so route to the worker's
-			// last-known IP + the dynamically assigned host port instead.
+			// Traefik cannot resolve a container on another host.
 			var worker models.WorkerNode
 			if err := p.db.WithContext(ctx).First(&worker, "id = ?", svc.WorkerID).Error; err != nil {
-				continue // worker vanished (revoked/deleted) — skip route until reconciler catches up
+				continue // the worker was deleted
 			}
-			if worker.LastSeenIP == "" || svc.AssignedPort == 0 {
-				continue // not deployed/reachable yet — reconciler will fill this in shortly
+			if worker.LastSeenIP == "" {
+				continue
 			}
-			upstream = fmt.Sprintf("http://%s:%d", worker.LastSeenIP, svc.AssignedPort)
+			for _, port := range svc.WorkerPorts {
+				addr := net.JoinHostPort(worker.LastSeenIP, strconv.Itoa(int(port)))
+				servers = append(servers, Server{URL: "http://" + addr})
+			}
+			if len(servers) == 0 {
+				continue // nothing runs there
+			}
 		} else {
-			upstream = fmt.Sprintf("http://%s:%d", svc.Name, expose.Port)
+			upstream := fmt.Sprintf("http://%s:%d", svc.Name, expose.Port)
 			if expose.Port == 0 {
 				upstream = fmt.Sprintf("http://%s", svc.Name)
 			}
+			servers = []Server{{URL: upstream}}
 		}
 
 		cfg.HTTP.Routers[routerID] = Router{
@@ -209,7 +215,7 @@ func (p *Provider) Generate(ctx context.Context) (*TraefikConfig, error) {
 
 		cfg.HTTP.Services[serviceID] = Service{
 			LoadBalancer: LoadBalancer{
-				Servers: []Server{{URL: upstream}},
+				Servers: servers,
 			},
 		}
 	}

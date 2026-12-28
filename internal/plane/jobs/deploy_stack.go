@@ -112,9 +112,9 @@ func checkStackService(
 
 // removeStackNetwork drops the network of a stack. The runtime refuses while
 // another service of the stack is still on it.
-func (h *ServiceWorkers) removeStackNetwork(ctx context.Context, svc *models.Service) {
+func (h *ServiceWorkers) removeStackNetwork(ctx context.Context, rt runtime.Runtime, svc *models.Service) {
 	var m manifest.ServiceManifest
 	if json.Unmarshal([]byte(svc.ManifestJSON), &m) == nil && m.Spec.Link != nil {
-		_ = h.rt.DeleteNetwork(ctx, m.Spec.Link.Network)
+		_ = rt.DeleteNetwork(ctx, m.Spec.Link.Network)
 	}
 }

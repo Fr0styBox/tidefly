@@ -14,28 +14,9 @@ import (
 // deployBlueGreen is a standalone function (not a method) so both
 // RedeployWorker and future ReconcilerWorker can call it without
 // coupling to a specific handler struct.
-func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service, resolved *manifest.ResolvedManifest) error {
-	// Remote worker path
-	if svc.WorkerID != "" && h.agentClient != nil && h.agentClient.IsConnected(svc.WorkerID) {
-		deployCmd := manifest.ToCmdDeploy(svc, resolved, 0)
-		res, err := h.agentClient.SendBlueGreen(
-			ctx, svc.WorkerID, svc.Name, svc.ActiveSlotName,
-			resolved.Expose.Domain, int32(resolved.Expose.Port), resolved.Expose.TLS, deployCmd,
-		)
-		if err != nil {
-			return fmt.Errorf("worker blue-green deploy: %w", err)
-		}
-		newSlot := nextSlot(svc.ActiveSlotName)
-		updates := map[string]any{"active_slot": newSlot}
-		if res != nil && res.AssignedPort > 0 {
-			updates["assigned_port"] = res.AssignedPort
-		}
-		h.db.Model(svc).Updates(updates)
-		h.log.Info("jobs", fmt.Sprintf("blue-green: worker deploy complete for %q slot=%s", svc.Name, newSlot))
-		return nil
-	}
-
-	// Local path
+func deployBlueGreen(
+	ctx context.Context, h *ServiceWorkers, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest,
+) error {
 	currentSlot := svc.ActiveSlotName
 	newSlot := nextSlot(currentSlot)
 
@@ -43,21 +24,27 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 
 	h.log.Info("jobs", fmt.Sprintf("blue-green: starting %q slot=%s", newName, newSlot))
 
-	network, err := manifest.Network(ctx, h.db, h.rt, svc.ProjectID)
+	network, err := manifest.Network(ctx, h.db, rt, svc.ProjectID)
 	if err != nil {
 		return err
 	}
-	if err := manifest.Free(ctx, h.db, h.rt, svc, newName); err != nil {
+	if err := manifest.Free(ctx, h.db, rt, svc, newName); err != nil {
 		return err
 	}
-	spec := manifest.Container(svc, resolved, newName, network, h.rt.Type() == runtime.RuntimePodman)
+	spec := manifest.Container(svc, resolved, newName, network, rt.Type() == runtime.RuntimePodman)
 	spec.Labels["tidefly.slot"] = newSlot
 
-	if err := manifest.StartSlot(ctx, h.rt, spec); err != nil {
+	if err := manifest.StartSlot(ctx, rt, spec); err != nil {
 		return fmt.Errorf("start %s slot, the old one stays: %w", newSlot, err)
 	}
 
-	if resolved.Expose.Domain != "" {
+	// Traefik finds the new slot of a worker by its port.
+	if err := manifest.Reroute(ctx, h.db, rt, svc, func(c runtime.Container) bool { return c.Name == newName }); err != nil {
+		_ = rt.DeleteContainer(context.WithoutCancel(ctx), newName, true)
+		return fmt.Errorf("switch route to %q, the old one stays: %w", newName, err)
+	}
+
+	if svc.WorkerID == "" && resolved.Expose.Domain != "" {
 		route := ingress.Route{
 			ServiceName: svc.Name,
 			Domain:      resolved.Expose.Domain,
@@ -66,18 +53,18 @@ func deployBlueGreen(ctx context.Context, h *ServiceWorkers, svc *models.Service
 			WWW:         resolved.Expose.WWW,
 		}
 		if err := h.ingress.UpdateRoute(ctx, route); err != nil {
-			_ = h.rt.StopContainer(ctx, newName, runtime.StopOptions{})
-			_ = h.rt.DeleteContainer(ctx, newName, true)
+			_ = rt.StopContainer(ctx, newName, runtime.StopOptions{})
+			_ = rt.DeleteContainer(ctx, newName, true)
 			return fmt.Errorf("switch traefik route to %q failed, rolled back: %w", newName, err)
 		}
 		h.log.Info("jobs", fmt.Sprintf("blue-green: traffic switched to %q", newName))
 	}
 
 	// Everything else of the service goes, also what a heal left under its plain name.
-	if containers, err := h.rt.ListContainers(ctx, true); err == nil {
+	if containers, err := rt.ListContainers(ctx, true); err == nil {
 		for _, ct := range manifest.Others(containers, svc.ID.String(), newName) {
-			_ = h.rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
-			_ = h.rt.DeleteContainer(ctx, ct.ID, true)
+			_ = rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
+			_ = rt.DeleteContainer(ctx, ct.ID, true)
 			h.log.Info("jobs", fmt.Sprintf("blue-green: removed old container %q", ct.Name))
 		}
 	}

@@ -37,7 +37,7 @@ func Module() fx.Option {
 		)),
 		fx.Module("runtime", fx.Provide(ProvideRuntime, ProvideTraefikProvider, ProvideTraefikIngress)),
 		fx.Module("jobs", fx.Provide(
-			ProvideJobServer, ProvideRiverClient, ProvideScheduler, ProvideReconciler,
+			ProvideJobServer, ProvideRiverClient, ProvideScheduler, ProvideReconciler, ProvideNodes,
 		)),
 		Features(),
 		fx.Provide(NewApp),

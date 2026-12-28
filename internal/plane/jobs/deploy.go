@@ -71,7 +71,7 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 		w.h.markFailed(&svc, err)
 		return river.JobCancel(err)
 	}
-	services, err := StackServices(ctx, w.h.db, w.h.rt, svc, result.Manifests)
+	services, err := StackServices(ctx, w.h.db, w.h.nodes.Local(), svc, result.Manifests)
 	if err != nil {
 		w.h.markFailed(&svc, err)
 		return err
@@ -107,8 +107,23 @@ func (w *DeployWorker) deploy(
 			return river.JobCancel(err)
 		}
 	}
+	// Where the service runs comes first: everything below asks that server.
+	// The services of a stack share a network, so they stay on the plane, as do
+	// services with dependencies, which are looked up here.
+	if svc.WorkerID == "" && resolved.Link == nil && len(resolved.DependsOn) == 0 {
+		if err := w.place(ctx, svc, resolved, result.BuildRequired); err != nil {
+			w.h.markFailed(svc, err)
+			return err
+		}
+	}
+	rt, err := w.h.runtimeOf(ctx, svc)
+	if err != nil {
+		w.h.markFailed(svc, err)
+		return err
+	}
+
 	public := resolved.Exposed || svc.ProjectID == ""
-	if err := manifest.CheckName(ctx, w.h.db, w.h.rt, svc, public); err != nil {
+	if err := manifest.CheckName(ctx, w.h.db, rt, svc, public); err != nil {
 		w.h.markFailed(svc, err)
 		return cancelRefusal(err)
 	}
@@ -120,7 +135,7 @@ func (w *DeployWorker) deploy(
 		w.h.markFailed(svc, err)
 		return cancelRefusal(err)
 	}
-	err = CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes)
+	err = CheckVolumes(ctx, w.h.db, rt, svc.ProjectID, resolved.Container.Volumes)
 	if err == nil {
 		err = ClaimVolumes(ctx, w.h.db, svc.ProjectID, resolved.Container.Volumes)
 	}
@@ -129,26 +144,7 @@ func (w *DeployWorker) deploy(
 		return cancelRefusal(err)
 	}
 
-	// Decide placement before doing any actual work — a worker deploy
-	// skips local network/volume/build setup entirely, those are the
-	// worker's own responsibility.
-	// The services of a stack share a network, so they stay on this node.
-	workerID := ""
-	// So do services with dependencies, which are looked up here.
-	if resolved.Link == nil && len(resolved.DependsOn) == 0 {
-		workerID = w.h.selectWorkerForDeploy(ctx, resolved, result.BuildRequired)
-	}
-
-	if workerID != "" {
-		if err := w.deployToWorker(ctx, svc, raw, resolved, workerID); err != nil {
-			w.h.markFailed(svc, err)
-			return err
-		}
-		w.h.log.Info("jobs", fmt.Sprintf("service deploy complete: id=%s name=%s worker=%s", svc.ID, svc.Name, workerID))
-		return nil
-	}
-
-	primaryNet, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
+	primaryNet, err := manifest.Network(ctx, w.h.db, rt, svc.ProjectID)
 	if err != nil {
 		w.h.markFailed(svc, err)
 		return err
@@ -156,14 +152,14 @@ func (w *DeployWorker) deploy(
 
 	if result.BuildRequired {
 		w.h.log.Info("jobs", fmt.Sprintf("building image %q for service %q", result.BuildTag, svc.Name))
-		if err := w.h.buildImage(ctx, result); err != nil {
+		if err := w.h.buildImage(ctx, rt, result); err != nil {
 			w.h.markFailed(svc, err)
 			return fmt.Errorf("build image: %w", err)
 		}
 	}
 
 	for _, v := range resolved.Container.Volumes {
-		if err := w.h.rt.CreateVolume(ctx, v.Name); err != nil {
+		if err := rt.CreateVolume(ctx, v.Name); err != nil {
 			w.h.markFailed(svc, err)
 			return fmt.Errorf("create volume %q: %w", v.Name, err)
 		}
@@ -182,12 +178,16 @@ func (w *DeployWorker) deploy(
 		return err
 	}
 
-	isPodman := w.h.rt.Type() == runtime.RuntimePodman
+	isPodman := rt.Type() == runtime.RuntimePodman
 	spec := manifest.Container(svc, resolved, svc.Name, primaryNet, isPodman)
 
-	if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
+	if err := rt.CreateContainer(ctx, spec); err != nil {
 		w.h.markFailed(svc, err)
 		return cancelRefusal(fmt.Errorf("create container: %w", err))
+	}
+	if err := manifest.RefreshPorts(ctx, w.h.db, rt, svc); err != nil {
+		w.h.markFailed(svc, err)
+		return err
 	}
 
 	// Traefik picks up the route automatically via HTTP Provider — no explicit registration needed.
@@ -207,36 +207,20 @@ func (w *DeployWorker) deploy(
 	return nil
 }
 
-// deployToWorker handles the initial placement path for a service the
-// scheduler picked a worker for. Mirrors the local path's end state
-// (status=running, manifest_json persisted, public_url set) but the
-// container itself is created by the agent, not the local runtime.
-func (w *DeployWorker) deployToWorker(
-	ctx context.Context, svc *models.Service, raw *manifest.ServiceManifest,
-	resolved *manifest.ResolvedManifest, workerID string,
+// place picks the server of a new service and notes it at once, so that what
+// a failed deploy leaves behind is found again.
+func (w *DeployWorker) place(
+	ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest, buildRequired bool,
 ) error {
-	res, err := w.h.agentClient.Deploy(ctx, workerID, manifest.ToCmdDeploy(svc, resolved, 0))
-	if err != nil {
-		return fmt.Errorf("worker deploy: %w", err)
+	workerID := w.h.selectWorkerForDeploy(ctx, resolved, buildRequired)
+	if workerID == "" {
+		return nil
 	}
-
-	publicURL := raw.Spec.Expose.URL()
-
-	rawJSON, _ := json.Marshal(raw)
-	updates := map[string]any{
-		"name":       svc.Name,
-		"status":     models.ServiceStatusRunning,
-		colManifest:  string(rawJSON),
-		colPublicURL: publicURL,
-		colLastError: "",
-		"worker_id":  workerID,
+	if err := w.h.db.WithContext(ctx).Model(&models.Service{}).Where("id = ?", svc.ID).
+		UpdateColumn("worker_id", workerID).Error; err != nil {
+		return fmt.Errorf("place %q: %w", svc.Name, err)
 	}
-	if res.AssignedPort > 0 {
-		updates["assigned_port"] = res.AssignedPort
-	}
-	w.h.db.Model(&models.Service{}).Where("id = ?", svc.ID).Updates(updates)
-
-	w.h.finishDeploy(ctx, svc, publicURL, svc.ID.String())
+	svc.WorkerID = workerID
 	return nil
 }
 
@@ -245,12 +229,12 @@ func (w *DeployWorker) awaitDependencies(
 	ctx context.Context, projectID string, deps []manifest.Dependency, deadline time.Time,
 ) error {
 	for {
-		wait, err := manifest.CheckDependencies(ctx, w.h.db, w.h.rt, projectID, deps)
+		wait, err := manifest.CheckDependencies(ctx, w.h.db, w.h.nodes.Local(), projectID, deps)
 		if err == nil || !wait {
 			return err
 		}
 		if time.Now().After(deadline) {
-			_, err = manifest.CheckDependencies(ctx, w.h.db, w.h.rt, projectID, manifest.Required(deps))
+			_, err = manifest.CheckDependencies(ctx, w.h.db, w.h.nodes.Local(), projectID, manifest.Required(deps))
 			return err
 		}
 		select {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/codifystudios/tidefly/internal/plane/git"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
@@ -116,12 +117,20 @@ type DriftView struct {
 	NotRunning   bool `json:"not_running,omitempty"`
 }
 
+// Nodes gives the runtime of the server a service runs on.
+type Nodes interface {
+	Runtime(ctx context.Context, workerID string) (runtime.Runtime, error)
+}
+
+// A list of services must not wait long for a worker that hangs.
+const viewTimeout = 5 * time.Second
+
 type Manager struct {
 	db      *gorm.DB
 	queue   *river.Client[pgx.Tx]
 	log     *applogger.Logger
 	gitSvc  *git.Service
-	rt      runtime.Runtime
+	nodes   Nodes
 	ingress ingress.Adapter
 }
 
@@ -130,14 +139,20 @@ func NewManager(
 	q *river.Client[pgx.Tx],
 	log *applogger.Logger,
 	gitSvc *git.Service,
-	rt runtime.Runtime,
+	nodes Nodes,
 	ingressAdapter ingress.Adapter,
 ) *Manager {
-	return &Manager{db: db, queue: q, log: log, gitSvc: gitSvc, rt: rt, ingress: ingressAdapter}
+	return &Manager{db: db, queue: q, log: log, gitSvc: gitSvc, nodes: nodes, ingress: ingressAdapter}
 }
 
 func (m *Manager) BuildView(ctx context.Context, svc *models.Service) (rv *RuntimeView, dv *DriftView) {
-	containers, err := m.rt.ListContainers(ctx, true)
+	ctx, cancel := context.WithTimeout(ctx, viewTimeout)
+	defer cancel()
+	rt, err := m.nodes.Runtime(ctx, svc.WorkerID)
+	if err != nil {
+		return nil, nil
+	}
+	containers, err := rt.ListContainers(ctx, true)
 	if err != nil {
 		return nil, nil
 	}

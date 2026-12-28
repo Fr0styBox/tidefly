@@ -53,6 +53,9 @@ func Container(
 	spec.Labels["tidefly.service-id"] = svc.ID.String()
 	spec.Labels["tidefly.service"] = svc.Name
 	spec.Labels["tidefly.project"] = svc.ProjectID
+	if svc.WorkerID != "" {
+		publishOnWorker(&spec, r)
+	}
 	return spec
 }
 

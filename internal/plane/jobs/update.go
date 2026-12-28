@@ -103,7 +103,11 @@ func (w *UpdateWorker) claimDomain(
 	ctx context.Context, svc *models.Service, raw *manifest.ServiceManifest, domain string,
 ) error {
 	// An exposed service joins the proxy network, where some names are reserved.
-	if err := manifest.CheckName(ctx, w.h.db, w.h.rt, svc, true); err != nil {
+	rt, err := w.h.runtimeOf(ctx, svc)
+	if err != nil {
+		return err
+	}
+	if err := manifest.CheckName(ctx, w.h.db, rt, svc, true); err != nil {
 		return err
 	}
 	if err := manifest.CheckKeys(ctx, w.h.db, raw.Spec.Link, true); err != nil {
