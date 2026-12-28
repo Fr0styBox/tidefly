@@ -1,7 +1,6 @@
 package jobs
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 
@@ -11,17 +10,6 @@ import (
 )
 
 // redeployOnWorker replaces the containers of a service on its worker node.
-func (w *RedeployWorker) redeployOnWorker(
-	ctx context.Context, svc *models.Service, raw *manifest.ServiceManifest, resolved *manifest.ResolvedManifest,
-) error {
-	if err := w.h.deployOnWorker(ctx, svc, resolved); err != nil {
-		w.h.markFailed(svc, err)
-		return err
-	}
-	w.finish(svc, raw, resolved.Scaling.Strategy)
-	return nil
-}
-
 // finish records a successful redeploy and announces it.
 func (w *RedeployWorker) finish(svc *models.Service, raw *manifest.ServiceManifest, strategy string) {
 	updated, _ := json.Marshal(raw)
@@ -29,6 +17,7 @@ func (w *RedeployWorker) finish(svc *models.Service, raw *manifest.ServiceManife
 		"status":     models.ServiceStatusRunning,
 		colPublicURL: raw.Spec.Expose.URL(),
 		colManifest:  string(updated),
+		colLastError: "",
 	})
 
 	id := svc.ID.String()

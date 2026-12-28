@@ -55,10 +55,11 @@ type redeployArgs struct {
 func (redeployArgs) Kind() string { return "service:redeploy" }
 
 type updateArgs struct {
-	ServiceID string `json:"service_id"`
-	Image     string `json:"image,omitempty"`
-	Domain    string `json:"domain,omitempty"`
-	Replicas  int    `json:"replicas,omitempty"`
+	ServiceID string   `json:"service_id"`
+	Image     string   `json:"image,omitempty"`
+	Domain    string   `json:"domain,omitempty"`
+	Replicas  int      `json:"replicas,omitempty"`
+	Env       []EnvVar `json:"env"`
 }
 
 func (updateArgs) Kind() string { return "service:update" }
@@ -221,8 +222,9 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*mo
 	if err != nil {
 		return nil, err
 	}
-	if _, err := m.queue.Insert(ctx, updateArgs{ServiceID: id, Image: req.Image, Domain: req.Domain, Replicas: req.Replicas},
-		&river.InsertOpts{Queue: "critical"}); err != nil {
+	if _, err := m.queue.Insert(ctx, updateArgs{ServiceID: id, Image: req.Image, Domain: req.Domain, Replicas: req.Replicas, Env: req.Env},
+		// Never repeated: a later update may have run by then.
+		&river.InsertOpts{Queue: "critical", MaxAttempts: 1}); err != nil {
 		return nil, fmt.Errorf("enqueue update: %w", err)
 	}
 	svc.Status = models.ServiceStatusDeploying
@@ -246,8 +248,17 @@ func (m *Manager) Redeploy(ctx context.Context, id, imageOverride string) (*mode
 	}
 	m.db.Model(svc).Update("status", models.ServiceStatusDeploying)
 	if _, err := m.queue.Insert(ctx, redeployArgs{ServiceID: id, ImageOverride: imageOverride},
-		&river.InsertOpts{Queue: "critical"}); err != nil {
+		redeployOpts(imageOverride)); err != nil {
 		return nil, fmt.Errorf("enqueue redeploy: %w", err)
 	}
 	return svc, nil
+}
+
+// redeployOpts tries a redeploy with a given image once, as an update.
+func redeployOpts(imageOverride string) *river.InsertOpts {
+	opts := &river.InsertOpts{Queue: "critical"}
+	if imageOverride != "" {
+		opts.MaxAttempts = 1
+	}
+	return opts
 }

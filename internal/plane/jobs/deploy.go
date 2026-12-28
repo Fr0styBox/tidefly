@@ -30,9 +30,9 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 	p := job.Args
 	w.h.log.Info("jobs", fmt.Sprintf("service deploy started: id=%s", p.ServiceID))
 
-	var svc models.Service
-	if err := w.h.db.First(&svc, "id = ?", p.ServiceID).Error; err != nil {
-		return fmt.Errorf("service %q not found: %w", p.ServiceID, err)
+	svc, err := w.h.service(p.ServiceID)
+	if err != nil {
+		return err
 	}
 
 	token, err := GitToken(w.h.db, w.h.secrets, svc.GitIntegrationID)

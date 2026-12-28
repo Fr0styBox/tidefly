@@ -55,7 +55,9 @@ type UpdateArgs struct {
 	ServiceID string `json:"service_id"`
 	Image     string `json:"image,omitempty"`
 	Domain    string `json:"domain,omitempty"`
-	Replicas  int    `json:"replicas,omitempty"`
+	// nil leaves the variables, an empty list removes them.
+	Env      []manifest.EnvVar `json:"env"`
+	Replicas int               `json:"replicas,omitempty"`
 }
 
 func (UpdateArgs) Kind() string { return "service:update" }
@@ -93,6 +95,8 @@ func (AutoscaleArgs) Kind() string { return "service:autoscale" }
 // ── Shared handler ────────────────────────────────────────────────────────────
 
 type ServiceWorkers struct {
+	locks sync.Map // service ID to *sync.Mutex
+
 	db           *gorm.DB
 	rt           runtime.Runtime
 	ingress      ingress.Adapter
@@ -322,9 +326,15 @@ func (w *RedeployWorker) Timeout(*river.Job[RedeployArgs]) time.Duration { retur
 
 func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs]) error {
 	p := job.Args
-	var svc models.Service
-	if err := w.h.db.First(&svc, "id = ?", p.ServiceID).Error; err != nil {
-		return fmt.Errorf("service not found: %w", err)
+	// An image asked for must not come back after a later one.
+	if p.ImageOverride != "" && job.Attempt > 1 {
+		return river.JobCancel(errStale)
+	}
+	defer w.h.lock(p.ServiceID)()
+
+	svc, err := w.h.service(p.ServiceID)
+	if err != nil {
+		return err
 	}
 	if svc.ManifestJSON == "" {
 		err := fmt.Errorf("service %q was never deployed; delete it and create it again", svc.Name)
@@ -355,212 +365,15 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		}
 	}
 
-	// The volume may have been assigned to another project since.
-	err = CheckVolumes(ctx, w.h.db, w.h.rt, svc.ProjectID, resolved.Container.Volumes)
-	if err == nil {
-		err = ClaimVolumes(ctx, w.h.db, svc.ProjectID, resolved.Container.Volumes)
-	}
-	if err != nil {
+	if err := w.h.rollout(ctx, &svc, resolved); err != nil {
 		w.h.markFailed(&svc, err)
 		return cancelRefusal(err)
 	}
-
-	if svc.WorkerID != "" {
-		return w.redeployOnWorker(ctx, &svc, &raw, resolved)
-	}
-
-	if resolved.Build != nil {
-		var buildResult *converter.Result
-		if resolved.Build.IsGit {
-			token, err := GitToken(w.h.db, w.h.secrets, svc.GitIntegrationID)
-			if err != nil {
-				w.h.markFailed(&svc, err)
-				return err
-			}
-			tarBuf, err := converter.BuildGitContext(resolved.Build.GitURL, resolved.Build.Branch, token)
-			if err != nil {
-				w.h.markFailed(&svc, err)
-				return fmt.Errorf("git clone: %w", err)
-			}
-			buildResult = &converter.Result{
-				BuildRequired:  true,
-				BuildTag:       resolved.Build.Tag,
-				BuildContext:   tarBuf,
-				DockerfilePath: resolved.Build.DockerfilePath,
-			}
-		} else {
-			buildResult = &converter.Result{
-				BuildRequired:    true,
-				BuildTag:         resolved.Build.Tag,
-				InlineDockerfile: resolved.Build.DockerfileInline,
-			}
-		}
-		if err := w.h.buildImage(ctx, buildResult); err != nil {
-			w.h.markFailed(&svc, err)
-			return fmt.Errorf("rebuild image: %w", err)
-		}
-	}
-
-	primaryNet, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
-	if err != nil {
-		w.h.markFailed(&svc, err)
-		return err
-	}
-
-	switch resolved.Scaling.Strategy {
-	case "blue-green":
-		if err := deployBlueGreen(ctx, w.h, &svc, resolved); err != nil {
-			w.h.markFailed(&svc, err)
-			return cancelRefusal(err)
-		}
-	default:
-		if err := manifest.Free(ctx, w.h.db, w.h.rt, &svc, svc.Name); err != nil {
-			w.h.markFailed(&svc, err)
-			return cancelRefusal(err)
-		}
-		isPodman := w.h.rt.Type() == runtime.RuntimePodman
-		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
-		if err := w.h.rt.PullImage(ctx, spec.Image); err != nil {
-			w.h.markFailed(&svc, err)
-			return err
-		}
-		w.h.removeContainers(ctx, svc.ID)
-		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
-			w.h.markFailed(&svc, err)
-			return cancelRefusal(fmt.Errorf("create container: %w", err))
-		}
-	}
-
 	w.finish(&svc, &raw, resolved.Scaling.Strategy)
 	return nil
 }
 
 // ── Update ────────────────────────────────────────────────────────────────────
-
-type UpdateWorker struct {
-	river.WorkerDefaults[UpdateArgs]
-	h *ServiceWorkers
-}
-
-func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) error {
-	p := job.Args
-	var svc models.Service
-	if err := w.h.db.First(&svc, "id = ?", p.ServiceID).Error; err != nil {
-		return fmt.Errorf("service not found: %w", err)
-	}
-	if svc.ManifestJSON == "" {
-		return fmt.Errorf("no manifest for service %q", svc.Name)
-	}
-
-	var raw manifest.ServiceManifest
-	if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
-		return fmt.Errorf("unmarshal manifest: %w", err)
-	}
-
-	changed := false
-	if p.Image != "" && p.Image != raw.Spec.Container.Image {
-		raw.Spec.Container.Image = p.Image
-		raw.Spec.Container.Build = nil
-		changed = true
-	}
-	if p.Domain != "" {
-		if raw.Spec.Expose == nil {
-			raw.Spec.Expose = &manifest.ExposeSpec{}
-		}
-		if raw.Spec.Expose.Domain != p.Domain {
-			// An exposed service joins the proxy network, where some names are reserved.
-			err := manifest.CheckName(ctx, w.h.db, w.h.rt, &svc, true)
-			if err == nil {
-				err = manifest.CheckKeys(ctx, w.h.db, raw.Spec.Link, true)
-			}
-			if err != nil {
-				w.h.markFailed(&svc, err)
-				return cancelRefusal(err)
-			}
-			if err := manifest.ClaimDomain(ctx, w.h.db, svc.ID, p.Domain); err != nil {
-				w.h.markFailed(&svc, err)
-				return cancelRefusal(err)
-			}
-			raw.Spec.Expose.Domain = p.Domain
-			changed = true
-		}
-	}
-	if p.Replicas > 0 {
-		if raw.Spec.Scaling == nil {
-			raw.Spec.Scaling = &manifest.ScalingSpec{}
-		}
-		if raw.Spec.Scaling.Replicas != p.Replicas {
-			raw.Spec.Scaling.Replicas = p.Replicas
-			changed = true
-		}
-	}
-	if !changed {
-		return nil
-	}
-
-	// Domain change: Traefik picks it up automatically via HTTP Provider (DB-driven).
-
-	if p.Image != "" && svc.WorkerID != "" {
-		resolved, err := manifest.Resolve(&raw)
-		if err != nil {
-			return fmt.Errorf("resolve: %w", err)
-		}
-		if err := w.h.deployOnWorker(ctx, &svc, resolved); err != nil {
-			w.h.markFailed(&svc, err)
-			return err
-		}
-	} else if p.Image != "" {
-		resolved, err := manifest.Resolve(&raw)
-		if err != nil {
-			return fmt.Errorf("resolve: %w", err)
-		}
-		primaryNet, err := manifest.Network(ctx, w.h.db, w.h.rt, svc.ProjectID)
-		if err != nil {
-			w.h.markFailed(&svc, err)
-			return err
-		}
-		if err := manifest.Free(ctx, w.h.db, w.h.rt, &svc, svc.Name); err != nil {
-			w.h.markFailed(&svc, err)
-			return cancelRefusal(err)
-		}
-		isPodman := w.h.rt.Type() == runtime.RuntimePodman
-		spec := manifest.Container(&svc, resolved, svc.Name, primaryNet, isPodman)
-		// Fetched first: a bad image leaves the running container alone.
-		if err := w.h.rt.PullImage(ctx, spec.Image); err != nil {
-			w.h.markFailed(&svc, err)
-			return err
-		}
-		w.h.removeContainers(ctx, svc.ID)
-		if err := w.h.rt.CreateContainer(ctx, spec); err != nil {
-			w.h.markFailed(&svc, err)
-			return cancelRefusal(fmt.Errorf("create container: %w", err))
-		}
-	}
-
-	updatedJSON, _ := json.Marshal(&raw)
-	w.h.db.Model(&svc).Updates(map[string]any{
-		"status":     models.ServiceStatusRunning,
-		colLastError: "",
-		colManifest:  string(updatedJSON),
-		colPublicURL: raw.Spec.Expose.URL(),
-	})
-	if err := manifest.ReleaseDomains(ctx, w.h.db, svc.ID, raw.Spec.Expose.Host()); err != nil {
-		w.h.log.Warnw("jobs", "release domains", "service", svc.Name, "error", err)
-	}
-
-	if w.h.bus != nil {
-		w.h.bus.Publish(eventbus.Event{
-			Type:  eventbus.EventServiceUpdated,
-			Topic: eventbus.TopicServices,
-			Payload: eventbus.ServicePayload{
-				ID:   svc.ID.String(),
-				Name: svc.Name,
-			},
-		})
-	}
-
-	return nil
-}
 
 // ── Delete ────────────────────────────────────────────────────────────────────
 
@@ -570,9 +383,9 @@ type DeleteWorker struct {
 }
 
 func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) error {
-	var svc models.Service
-	if err := w.h.db.First(&svc, "id = ?", job.Args.ServiceID).Error; err != nil {
-		return fmt.Errorf("service not found: %w", err)
+	svc, err := w.h.service(job.Args.ServiceID)
+	if err != nil {
+		return err
 	}
 
 	if svc.WorkerID != "" {
