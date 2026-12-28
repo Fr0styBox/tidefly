@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -51,7 +52,9 @@ type dockerStats struct {
 		Usage uint64 `json:"usage"`
 		Limit uint64 `json:"limit"`
 		Stats struct {
-			Cache uint64 `json:"cache"`
+			// The file cache the kernel can drop, under cgroup v2 and v1.
+			InactiveFile      uint64 `json:"inactive_file"`
+			TotalInactiveFile uint64 `json:"total_inactive_file"`
 		} `json:"stats"`
 	} `json:"memory_stats"`
 }
@@ -78,16 +81,21 @@ func ReadStats(r io.Reader) (cpu, memory float64, err error) {
 			cpu = used / total * float64(max(ds.CPUStats.OnlineCPUs, 1)) * 100
 		}
 		if m := ds.MemoryStats; m.Limit > 0 {
-			memory = float64(m.Usage-m.Stats.Cache) / float64(m.Limit) * 100
+			used := m.Usage
+			if cache := max(m.Stats.InactiveFile, m.Stats.TotalInactiveFile); cache < used {
+				used -= cache
+			}
+			memory = float64(used) / float64(m.Limit) * 100
 		}
 		return cpu, memory, nil
 	}
 	var podman struct {
-		CPU     float64 `json:"CPU"`
-		MemPerc float64 `json:"MemPerc"`
+		CPU     *float64 `json:"CPU"`
+		MemPerc *float64 `json:"MemPerc"`
 	}
-	if err := json.Unmarshal(first, &podman); err != nil {
-		return 0, 0, fmt.Errorf("unknown stats format: %w", err)
+	// A stopped container has empty stats, which must not count as no load.
+	if err := json.Unmarshal(first, &podman); err != nil || podman.CPU == nil || podman.MemPerc == nil {
+		return 0, 0, errors.New("no usable stats")
 	}
-	return podman.CPU, podman.MemPerc, nil
+	return *podman.CPU, *podman.MemPerc, nil
 }

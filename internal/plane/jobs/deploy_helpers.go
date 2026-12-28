@@ -134,7 +134,10 @@ type containerMetrics struct {
 	memPercent float64
 }
 
+// A read that hangs would hold up the autoscaling of all services.
 func readContainerStats(ctx context.Context, rt runtime.Runtime, id string) (*containerMetrics, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	rc, err := rt.ContainerStats(ctx, id)
 	if err != nil {
 		return nil, err

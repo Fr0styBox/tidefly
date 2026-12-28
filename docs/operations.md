@@ -165,4 +165,5 @@ not apply. It scales by the chosen `metric`, `cpu` or `memory`, against `target`
 is not measured yet, so nothing scales by it. Services on workers are not autoscaled.
 
 Earlier versions checked this about once a day, so after upgrading, services with autoscaling turned
-on start to scale.
+on start to scale. Check those that use a volume before you upgrade:
+several containers then work on the same data, which can damage a database.

@@ -167,3 +167,16 @@ func TestReplicaRange(t *testing.T) {
 		}
 	}
 }
+
+func TestStatsLeaveOutTheFileCache(t *testing.T) {
+	// cgroup v2, after reading a large file.
+	const stats = `{"cpu_stats":{"system_cpu_usage":2000},"precpu_stats":{"system_cpu_usage":1000},
+		"memory_stats":{"usage":168,"limit":256,"stats":{"inactive_file":157}}}`
+	if _, memory, err := jobs.ReadStats(strings.NewReader(stats)); err != nil || memory != 11.0/256*100 {
+		t.Errorf("memory = %v, err = %v", memory, err)
+	}
+	const stopped = `{"name":"/x","cpu_stats":{"cpu_usage":{"total_usage":0}},"memory_stats":{}}`
+	if _, _, err := jobs.ReadStats(strings.NewReader(stopped)); err == nil {
+		t.Error("a stopped container counts as idle")
+	}
+}
