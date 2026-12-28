@@ -16,6 +16,7 @@ dir=$(mktemp -d)
 chmod 755 "$dir"
 
 cleanup() {
+	[[ $? == 0 ]] || "${docker[@]}" logs --tail 30 "$name" 2>&1 || true
 	"${docker[@]}" rm -f -v "$name" >/dev/null 2>&1 || true
 	rm -rf "$dir"
 }

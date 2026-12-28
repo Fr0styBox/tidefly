@@ -80,7 +80,11 @@ jobs:
         run: |
           case "$TARGET" in
             docker) TEST_RUNTIME=docker go test -count=1 -v -run '^(TestContract|TestDeploy)$' ./tests/plane/runtime ./tests/agent ;;
-            docker-rootless) scripts/test-docker-rootless.sh ;;
+            docker-rootless) 
+              # Ubuntu keeps user namespaces from unprivileged processes.
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+              scripts/test-docker-rootless.sh
+              ;;
             *) scripts/test-podman.sh "$TARGET" ;;
           esac
 
