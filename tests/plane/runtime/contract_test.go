@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -51,12 +52,18 @@ func open(t *testing.T) runtime.Runtime {
 // which carry neither events nor consoles.
 func overWorker() bool { return os.Getenv("TEST_RUNTIME_REMOTE") != "" }
 
+// messageLimit is what one gRPC message takes, less its envelope.
+const messageLimit = 4<<20 - 1<<10
+
 type loopback struct{ rt runtime.Runtime }
 
 func (l loopback) Call(ctx context.Context, method string, args []byte) ([]byte, error) {
 	result, err := remote.Serve(ctx, l.rt, method, args)
 	if err != nil {
 		return nil, &remote.Error{Message: err.Error(), Kind: remote.Kind(err)}
+	}
+	if len(args) > messageLimit || len(result) > messageLimit {
+		return nil, fmt.Errorf("%s does not fit into a message", method)
 	}
 	return result, nil
 }

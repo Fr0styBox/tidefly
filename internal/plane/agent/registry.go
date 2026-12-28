@@ -165,23 +165,36 @@ func NewRegistry() *Registry {
 	}
 }
 
-// Register adds a worker connection to the registry.
+// Register adds a worker connection to the registry. It ends the one before.
 func (r *Registry) Register(workerID string, stream proto.AgentService_ConnectServer) *WorkerConn {
 	conn := newWorkerConn(workerID, stream)
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if old, ok := r.workers[workerID]; ok {
+		close(old.done)
+	}
 	r.workers[workerID] = conn
-	r.mu.Unlock()
 	return conn
 }
 
-// Unregister removes a worker and closes its done channel.
-func (r *Registry) Unregister(workerID string) {
+// Unregister removes a connection, unless the worker has a newer one by now.
+// It reports whether the worker is left without any.
+func (r *Registry) Unregister(conn *WorkerConn) bool {
 	r.mu.Lock()
-	if conn, ok := r.workers[workerID]; ok {
-		close(conn.done)
-		delete(r.workers, workerID)
+	defer r.mu.Unlock()
+	if r.workers[conn.workerID] != conn {
+		return false
 	}
-	r.mu.Unlock()
+	close(conn.done)
+	delete(r.workers, conn.workerID)
+	return true
+}
+
+// Disconnect ends the connection of a worker.
+func (r *Registry) Disconnect(workerID string) {
+	if conn, ok := r.Get(workerID); ok {
+		r.Unregister(conn)
+	}
 }
 
 // Get returns the WorkerConn for a worker, or nil if not connected.
@@ -213,11 +226,9 @@ func (r *Registry) ConnectedWorkers() []string {
 
 func keepaliveParams() keepalive.ServerParameters {
 	return keepalive.ServerParameters{
-		MaxConnectionIdle:     5 * time.Minute,
-		MaxConnectionAge:      30 * time.Minute,
-		MaxConnectionAgeGrace: 10 * time.Second,
-		Time:                  30 * time.Second,
-		Timeout:               10 * time.Second,
+		MaxConnectionIdle: 5 * time.Minute,
+		Time:              30 * time.Second,
+		Timeout:           10 * time.Second,
 	}
 }
 

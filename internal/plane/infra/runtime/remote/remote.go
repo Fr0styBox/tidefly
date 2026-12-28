@@ -28,6 +28,10 @@ type request struct {
 }
 
 const (
+	// MethodCancel gives up the call whose command ID is its argument. The
+	// worker handles it itself.
+	MethodCancel = "Cancel"
+
 	methodPing             = "Ping"
 	methodSystemInfo       = "SystemInfo"
 	methodListContainers   = "ListContainers"

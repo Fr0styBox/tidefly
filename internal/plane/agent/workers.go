@@ -190,6 +190,7 @@ func (h *Handler) revokeWorker(ctx context.Context, input *revokeWorkerInput) (*
 		h.log.Error("agent", "revoke worker failed", err)
 		return nil, huma.Error500InternalServerError("failed to revoke worker")
 	}
+	h.agentClient.Disconnect(input.ID)
 	h.bus.Publish(eventbus.Event{
 		Type:    eventbus.EventWorkerUpdated,
 		Topic:   eventbus.TopicWorkers,

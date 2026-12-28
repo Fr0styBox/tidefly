@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/agent/config"
@@ -16,13 +17,18 @@ type CommandHandler struct {
 	cfg    *config.Config
 	stream agentpb.AgentService_ConnectClient
 	rt     *RuntimeClient
+
+	// What the plane may still give up, by command ID.
+	mu      sync.Mutex
+	running map[string]context.CancelFunc
 }
 
 func NewCommandHandler(cfg *config.Config, stream agentpb.AgentService_ConnectClient, rt *RuntimeClient) *CommandHandler {
 	return &CommandHandler{
-		cfg:    cfg,
-		stream: stream,
-		rt:     rt,
+		cfg:     cfg,
+		stream:  stream,
+		rt:      rt,
+		running: map[string]context.CancelFunc{},
 	}
 }
 
@@ -80,13 +86,37 @@ func (h *CommandHandler) Handle(ctx context.Context, msg *agentpb.PlaneMessage) 
 
 	case *agentpb.PlaneMessage_Runtime:
 		// A pull or a stop must not hold up the next command.
-		go h.handleRuntime(ctx, msg.CommandId, p.Runtime)
+		h.startRuntime(ctx, msg.CommandId, p.Runtime)
 		return nil
 
 	default:
 		slog.Warn("agent: unknown command type", "type", fmt.Sprintf("%T", msg.Payload))
 		return nil
 	}
+}
+
+// startRuntime runs a call of the plane beside the other commands. It notes the
+// call before the next command is read, which may be the one giving it up.
+func (h *CommandHandler) startRuntime(ctx context.Context, cmdID string, cmd *agentpb.CmdRuntime) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if cmd.Method == remote.MethodCancel {
+		if cancel, ok := h.running[string(cmd.Args)]; ok {
+			cancel()
+		}
+		return
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	h.running[cmdID] = cancel
+	go func() {
+		defer func() {
+			h.mu.Lock()
+			delete(h.running, cmdID)
+			h.mu.Unlock()
+			cancel()
+		}()
+		h.handleRuntime(ctx, cmdID, cmd)
+	}()
 }
 
 func (h *CommandHandler) handleRuntime(ctx context.Context, cmdID string, cmd *agentpb.CmdRuntime) {

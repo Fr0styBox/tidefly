@@ -43,6 +43,11 @@ func (r *Runtime) call(ctx context.Context, method string, in request, out any) 
 	switch method {
 	case methodCreateContainer, methodPullImage, methodRefreshImage, methodBuildImage:
 		timeout = slowTimeout
+	case methodStopContainer, methodRestartContainer:
+		// The worker answers only after the grace period.
+		if in.Stop != nil && in.Stop.Timeout != nil {
+			timeout += time.Duration(*in.Stop.Timeout) * time.Second
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

@@ -368,3 +368,6 @@ func (c *Client) SendAutoscale(_ context.Context, workerID, serviceName string, 
 	}
 	return res, nil
 }
+
+// Disconnect ends the connection of a worker, after it was revoked.
+func (c *Client) Disconnect(workerID string) { c.registry.Disconnect(workerID) }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -132,7 +133,12 @@ func (s *Server) Connect(stream proto.AgentService_ConnectServer) error {
 	}
 
 	conn := s.registry.Register(workerID, stream)
-	defer s.registry.Unregister(workerID)
+	// A worker that was revoked or reconnected is not marked disconnected here.
+	defer func() {
+		if s.registry.Unregister(conn) {
+			s.markDisconnected(&worker)
+		}
+	}()
 
 	slog.Info("agent server: worker connected", "worker_id", workerID, "ip", peerIP)
 
@@ -151,28 +157,43 @@ func (s *Server) Connect(stream proto.AgentService_ConnectServer) error {
 		return err
 	}
 
+	return s.serve(stream, &worker, conn)
+}
+
+// serve reads the messages of a worker until its stream or its connection ends.
+func (s *Server) serve(stream proto.AgentService_ConnectServer, worker *models.WorkerNode, conn *WorkerConn) error {
+	messages := make(chan *proto.AgentMessage)
+	failed := make(chan error, 1)
+	// Recv blocks, so it cannot watch the connection itself. Returning ends it.
+	go func() {
+		for {
+			msg, err := stream.Recv()
+			if err != nil {
+				failed <- err
+				return
+			}
+			select {
+			case messages <- msg:
+			case <-conn.done:
+				return
+			}
+		}
+	}()
+
 	for {
 		select {
-		case <-stream.Context().Done():
-			slog.Info("agent server: worker disconnected", "worker_id", workerID)
-			s.markDisconnected(&worker)
-			return nil
 		case <-conn.done:
+			slog.Info("agent server: connection ended", "worker_id", worker.ID)
 			return nil
-		default:
-			msg, err := stream.Recv()
-			if err == io.EOF {
-				slog.Info("agent server: worker closed stream", "worker_id", workerID)
-				s.markDisconnected(&worker)
+		case err := <-failed:
+			if errors.Is(err, io.EOF) || stream.Context().Err() != nil {
+				slog.Info("agent server: worker disconnected", "worker_id", worker.ID)
 				return nil
 			}
-			if err != nil {
-				slog.Error("agent server: recv error", "worker_id", workerID, "error", err)
-				s.markDisconnected(&worker)
-				return status.Error(codes.Internal, "recv error")
-			}
-
-			s.handleMessage(stream.Context(), &worker, msg, conn)
+			slog.Error("agent server: recv error", "worker_id", worker.ID, "error", err)
+			return status.Error(codes.Internal, "recv error")
+		case msg := <-messages:
+			s.handleMessage(stream.Context(), worker, msg, conn)
 		}
 	}
 }

@@ -1,16 +1,19 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
-// An answer has to fit into one message.
-const maxLogBytes = 3 << 20
+// An answer has to fit into one message of 4 MiB, and JSON makes bytes a third
+// longer.
+const maxLogBytes = 2 << 20
 
 type handler func(context.Context, runtime.Runtime, request) (any, error)
 
@@ -147,5 +150,32 @@ func containerLogs(ctx context.Context, rt runtime.Runtime, r request) (any, err
 		return nil, err
 	}
 	defer func() { _ = logs.Close() }()
-	return io.ReadAll(io.LimitReader(logs, maxLogBytes))
+	return newest(logs, maxLogBytes)
+}
+
+// newest keeps the end of the log, from the start of a line.
+func newest(r io.Reader, limit int) ([]byte, error) {
+	var kept []byte
+	cut := false
+	chunk := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(chunk)
+		kept = append(kept, chunk[:n]...)
+		if len(kept) > limit {
+			kept = append(kept[:0], kept[len(kept)-limit:]...)
+			cut = true
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if cut {
+		if i := bytes.IndexByte(kept, '\n'); i >= 0 {
+			kept = kept[i+1:]
+		}
+	}
+	return kept, nil
 }

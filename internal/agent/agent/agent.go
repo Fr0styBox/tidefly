@@ -174,6 +174,10 @@ func (a *Agent) register(ctx context.Context) error {
 // ── gRPC Connect ──────────────────────────────────────────────────────────────
 
 func (a *Agent) connect(ctx context.Context) error {
+	// What a connection started ends with it: the plane no longer waits.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	tlsCfg, err := a.buildTLSConfig()
 	if err != nil {
 		return fmt.Errorf("build TLS config: %w", err)
