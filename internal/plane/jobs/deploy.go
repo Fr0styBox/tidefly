@@ -15,6 +15,9 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/models"
 )
 
+// dependencyWait is how long a deploy waits for dependencies to get ready.
+const dependencyWait = 5 * time.Minute
+
 type DeployWorker struct {
 	river.WorkerDefaults[DeployArgs]
 	h *ServiceWorkers
@@ -60,6 +63,11 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 		w.h.markFailed(&svc, err)
 		return fmt.Errorf("convert: %w", err)
 	}
+	order, err := manifest.Order(result.Manifests)
+	if err != nil {
+		w.h.markFailed(&svc, err)
+		return river.JobCancel(err)
+	}
 	services, err := StackServices(ctx, w.h.db, w.h.rt, svc, result.Manifests)
 	if err != nil {
 		w.h.markFailed(&svc, err)
@@ -68,10 +76,13 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 
 	// One failing service does not hold back the others of its stack.
 	var failed []error
-	for i, raw := range result.Manifests {
+	// All waiting of one job shares the time, which stays below its timeout.
+	deadline := time.Now().Add(dependencyWait)
+	for _, i := range order {
+		raw := result.Manifests[i]
 		// A retry leaves alone what already runs or has run to its end.
 		if s := services[i].Status; s != models.ServiceStatusRunning && s != models.ServiceStatusStopped {
-			failed = append(failed, w.deploy(ctx, &services[i], raw, result))
+			failed = append(failed, w.deploy(ctx, &services[i], raw, result, deadline))
 		}
 	}
 	return errors.Join(failed...)
@@ -79,7 +90,7 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 
 // deploy brings one service of a conversion result up.
 func (w *DeployWorker) deploy(
-	ctx context.Context, svc *models.Service, raw *manifest.ServiceManifest, result *converter.Result,
+	ctx context.Context, svc *models.Service, raw *manifest.ServiceManifest, result *converter.Result, deadline time.Time,
 ) error {
 	resolved, err := manifest.Resolve(raw)
 	if err != nil {
@@ -120,7 +131,8 @@ func (w *DeployWorker) deploy(
 	// worker's own responsibility.
 	// The services of a stack share a network, so they stay on this node.
 	workerID := ""
-	if resolved.Link == nil {
+	// So do services with dependencies, which are looked up here.
+	if resolved.Link == nil && len(resolved.DependsOn) == 0 {
 		workerID = w.h.selectWorkerForDeploy(ctx, resolved, result.BuildRequired)
 	}
 
@@ -154,6 +166,19 @@ func (w *DeployWorker) deploy(
 		}
 	}
 
+	if err := w.awaitDependencies(ctx, svc.ProjectID, resolved.DependsOn, deadline); err != nil {
+		// Saved as far as the reconciler needs it to start the service later.
+		rawJSON, _ := json.Marshal(raw)
+		w.h.db.Model(&models.Service{}).Where("id = ?", svc.ID).Updates(map[string]any{
+			"name": svc.Name, colManifest: string(rawJSON), colPublicURL: raw.Spec.Expose.URL(),
+		})
+		w.h.markFailed(svc, err)
+		if errors.Is(err, manifest.ErrDependency) {
+			return nil // the reconciler takes over
+		}
+		return err
+	}
+
 	isPodman := w.h.rt.Type() == runtime.RuntimePodman
 	spec := manifest.Container(svc, resolved, svc.Name, primaryNet, isPodman)
 
@@ -167,11 +192,11 @@ func (w *DeployWorker) deploy(
 
 	rawJSON, _ := json.Marshal(raw)
 	w.h.db.Model(&models.Service{}).Where("id = ?", svc.ID).Updates(map[string]any{
-		"name":          svc.Name,
-		"status":        models.ServiceStatusRunning,
-		"manifest_json": string(rawJSON),
-		"public_url":    publicURL,
-		colLastError:    "",
+		"name":       svc.Name,
+		"status":     models.ServiceStatusRunning,
+		colManifest:  string(rawJSON),
+		colPublicURL: publicURL,
+		colLastError: "",
 	})
 
 	w.h.finishDeploy(ctx, svc, publicURL, svc.ID.String())
@@ -196,12 +221,12 @@ func (w *DeployWorker) deployToWorker(
 
 	rawJSON, _ := json.Marshal(raw)
 	updates := map[string]any{
-		"name":          svc.Name,
-		"status":        models.ServiceStatusRunning,
-		"manifest_json": string(rawJSON),
-		"public_url":    publicURL,
-		colLastError:    "",
-		"worker_id":     workerID,
+		"name":       svc.Name,
+		"status":     models.ServiceStatusRunning,
+		colManifest:  string(rawJSON),
+		colPublicURL: publicURL,
+		colLastError: "",
+		"worker_id":  workerID,
 	}
 	if res.AssignedPort > 0 {
 		updates["assigned_port"] = res.AssignedPort
@@ -210,4 +235,21 @@ func (w *DeployWorker) deployToWorker(
 
 	w.h.finishDeploy(ctx, svc, publicURL, svc.ID.String())
 	return nil
+}
+
+// awaitDependencies waits until the dependencies let a service start.
+func (w *DeployWorker) awaitDependencies(
+	ctx context.Context, projectID string, deps []manifest.Dependency, deadline time.Time,
+) error {
+	for {
+		wait, err := manifest.CheckDependencies(ctx, w.h.db, w.h.rt, projectID, deps)
+		if err == nil || !wait || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
 }

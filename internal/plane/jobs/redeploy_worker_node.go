@@ -26,9 +26,9 @@ func (w *RedeployWorker) redeployOnWorker(
 func (w *RedeployWorker) finish(svc *models.Service, raw *manifest.ServiceManifest, strategy string) {
 	updated, _ := json.Marshal(raw)
 	w.h.db.Model(svc).Updates(map[string]any{
-		"status":        models.ServiceStatusRunning,
-		"public_url":    raw.Spec.Expose.URL(),
-		"manifest_json": string(updated),
+		"status":     models.ServiceStatusRunning,
+		colPublicURL: raw.Spec.Expose.URL(),
+		colManifest:  string(updated),
 	})
 
 	id := svc.ID.String()

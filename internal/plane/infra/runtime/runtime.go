@@ -50,6 +50,9 @@ type ContainerDetails struct {
 	Mounts        []Mount  `json:"mounts"`
 	Networks      []string `json:"networks"`
 	RestartPolicy string   `json:"restart_policy"`
+	// Health is what the healthcheck says, empty without one.
+	Health   string `json:"health,omitempty"`
+	ExitCode int    `json:"exit_code"`
 }
 
 // ContainerSpec describes a container to be created via Deploy.

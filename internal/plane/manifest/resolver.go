@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
@@ -67,7 +68,7 @@ type ResolvedManifest struct {
 	Exposed     bool
 	Health      ResolvedHealth
 	Scaling     ResolvedScaling
-	DependsOn   []string
+	DependsOn   []Dependency
 	Link        *runtime.NetworkLink
 	Alerts      ResolvedAlerts
 	Maintenance ResolvedMaintenance
@@ -348,6 +349,12 @@ func validate(m *ServiceManifest) error {
 			if as.Min > as.Max {
 				return fmt.Errorf("manifest: autoscaling min (%d) must be <= max (%d)", as.Min, as.Max)
 			}
+		}
+	}
+
+	for _, d := range m.Spec.DependsOn {
+		if d.Name == "" || !slices.Contains([]string{"", DependsStarted, DependsHealthy, DependsCompleted}, d.Condition) {
+			return fmt.Errorf("manifest: invalid dependency %q with condition %q", d.Name, d.Condition)
 		}
 	}
 

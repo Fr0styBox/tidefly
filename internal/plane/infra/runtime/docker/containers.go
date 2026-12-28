@@ -110,7 +110,13 @@ func (d *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 	for n := range inspect.NetworkSettings.Networks {
 		networks = append(networks, n)
 	}
+	health := ""
+	if inspect.State.Health != nil {
+		health = string(inspect.State.Health.Status)
+	}
 	return &runtime.ContainerDetails{
+		Health:   health,
+		ExitCode: inspect.State.ExitCode,
 		Container: runtime.Container{
 			ID:      inspect.ID[:12],
 			Name:    name,

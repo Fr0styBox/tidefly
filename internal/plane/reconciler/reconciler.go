@@ -188,6 +188,9 @@ func (r *Reconciler) reconcileOne(ctx context.Context, svc *models.Service, bySe
 	if r.leftDown(ctx, svc, delta, manifest.Up(actual, svc.Name)) {
 		return
 	}
+	if len(actual) == 0 && r.heldBack(ctx, svc, resolved.DependsOn) {
+		return
+	}
 
 	r.log.Info("reconciler", fmt.Sprintf("service=%q action=%s reason=%s", svc.Name, delta.Action, delta.Reason))
 

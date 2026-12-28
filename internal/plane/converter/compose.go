@@ -52,7 +52,10 @@ func convertCompose(input ConvertInput) (*Result, error) {
 		if err != nil {
 			return nil, fmt.Errorf("compose converter: service %q: %w", svcName, err)
 		}
-		dependsOn := parseComposeDependsOn(svc.DependsOn)
+		dependsOn, err := parseComposeDependsOn(svc.DependsOn, cf.Services, stackName)
+		if err != nil {
+			return nil, fmt.Errorf("compose converter: service %q: %w", svcName, err)
+		}
 
 		restart := restartPolicy(svc.Restart)
 
@@ -111,6 +114,7 @@ func convertCompose(input ConvertInput) (*Result, error) {
 		manifests = append(manifests, m)
 	}
 
+	runOnce(manifests, cf.Services, stackName)
 	return &Result{Manifests: manifests}, nil
 }
 
@@ -162,26 +166,6 @@ func parseComposeVolumes(volumes []composeVolume, stackName string) ([]manifest.
 		})
 	}
 	return result, nil
-}
-
-func parseComposeDependsOn(raw any) []string {
-	if raw == nil {
-		return nil
-	}
-	var result []string
-	switch v := raw.(type) {
-	case []any:
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				result = append(result, s)
-			}
-		}
-	case map[string]any:
-		for key := range v {
-			result = append(result, key)
-		}
-	}
-	return result
 }
 
 func firstContainerPort(ports []composePort) int {

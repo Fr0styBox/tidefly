@@ -38,7 +38,7 @@ type ServiceSpec struct {
 	Expose      *ExposeSpec      `json:"expose,omitempty" yaml:"expose,omitempty"`
 	Health      *HealthSpec      `json:"health,omitempty" yaml:"health,omitempty"`
 	Scaling     *ScalingSpec     `json:"scaling,omitempty" yaml:"scaling,omitempty"`
-	DependsOn   []string         `json:"dependsOn,omitempty" yaml:"dependsOn,omitempty"`
+	DependsOn   []Dependency     `json:"dependsOn,omitempty" yaml:"dependsOn,omitempty"`
 	Alerts      *AlertSpec       `json:"alerts,omitempty" yaml:"alerts,omitempty" doc:"Not in effect yet."`
 	Maintenance *MaintenanceSpec `json:"maintenance,omitempty" yaml:"maintenance,omitempty" doc:"Not in effect yet."`
 	// Link is set by the Compose import; user manifests cannot set it.

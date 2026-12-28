@@ -140,7 +140,11 @@ func newServiceWorkers(
 }
 
 // colLastError is the column that holds why a job failed.
-const colLastError = "last_error"
+const (
+	colLastError = "last_error"
+	colManifest  = "manifest_json"
+	colPublicURL = "public_url"
+)
 
 func (h *ServiceWorkers) markFailed(svc *models.Service, err error) {
 	h.db.Model(svc).Updates(map[string]any{
@@ -535,10 +539,10 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 
 	updatedJSON, _ := json.Marshal(&raw)
 	w.h.db.Model(&svc).Updates(map[string]any{
-		"status":        models.ServiceStatusRunning,
-		colLastError:    "",
-		"manifest_json": string(updatedJSON),
-		"public_url":    raw.Spec.Expose.URL(),
+		"status":     models.ServiceStatusRunning,
+		colLastError: "",
+		colManifest:  string(updatedJSON),
+		colPublicURL: raw.Spec.Expose.URL(),
 	})
 	if err := manifest.ReleaseDomains(ctx, w.h.db, svc.ID, raw.Spec.Expose.Host()); err != nil {
 		w.h.log.Warnw("jobs", "release domains", "service", svc.Name, "error", err)

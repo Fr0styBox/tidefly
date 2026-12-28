@@ -124,8 +124,12 @@ func (p *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 		Name  *string `json:"Name"`
 		Path  *string `json:"Path"`
 		State *struct {
-			Status  *string `json:"Status"`
-			Running *bool   `json:"Running"`
+			Status   *string `json:"Status"`
+			Running  *bool   `json:"Running"`
+			ExitCode int     `json:"ExitCode"`
+			Health   *struct {
+				Status string `json:"Status"`
+			} `json:"Health"`
 		} `json:"State"`
 		Created   *string `json:"Created"`
 		ImageName *string `json:"ImageName"`
@@ -237,7 +241,17 @@ func (p *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 		}
 	}
 
+	health, exitCode := "", 0
+	if inspect.State != nil {
+		exitCode = inspect.State.ExitCode
+		if inspect.State.Health != nil {
+			health = inspect.State.Health.Status
+		}
+	}
+
 	return &runtime.ContainerDetails{
+		Health:   health,
+		ExitCode: exitCode,
 		Container: runtime.Container{
 			ID:     shortID,
 			Name:   name,
