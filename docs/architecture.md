@@ -30,7 +30,7 @@ is created on startup by GORM.
 | --- | --- | --- |
 | Wiring | Uber Fx | one `fx.Module` per feature |
 | HTTP and OpenAPI | Huma on chi | unchanged |
-| Database | GORM, AutoMigrate | go-jet on pgx, SQL migrations |
+| Database | GORM, AutoMigrate | GORM, versioned SQL migrations |
 | Jobs | River | unchanged |
 | Podman | own HTTP client | [podkit](https://github.com/codifystudios/podkit) |
 | Command line | plain arguments | Cobra |

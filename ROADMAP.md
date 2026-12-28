@@ -8,7 +8,7 @@ Each phase is a [milestone](https://github.com/codifystudios/tidefly/milestones)
 | 2 Fixes and security | webhooks, stored credentials, dependencies, post-quantum keys | `govulncheck` is clean |
 | 3 Tests | cover deploy, heal, autoscale, sign-in and webhooks, commit the API description | behaviour and API are pinned |
 | 4 Wiring and cleanup | Uber Fx, Cobra, dead code | `fx.ValidateApp` passes in a test |
-| 5 Architecture | modules per feature, go-jet, SQL migrations, size limits in CI | the rule check passes |
+| 5 Architecture | modules per feature, versioned SQL migrations, size limits in CI | the rule check passes |
 | 6 podkit | Podman through podkit in plane and agent | the own client is gone |
 | 7 Dashboard | SvelteKit kept: update, review, smaller bundle | the review is worked off |
 | 8 Release | coverage gate, docs, first alpha | 80 % of the business logic covered |
