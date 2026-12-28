@@ -22,6 +22,9 @@ func newStopTracker() *stopTracker {
 	return &stopTracker{seen: make(map[string]time.Time)}
 }
 
+// stopGrace is how long the stop event may take to follow the die event.
+const stopGrace = 3 * time.Second
+
 func (t *stopTracker) record(containerID string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -36,7 +39,7 @@ func (t *stopTracker) wasRecentlyStopped(containerID string) bool {
 		return false
 	}
 	delete(t.seen, containerID)
-	return time.Since(ts) < 3*time.Second
+	return time.Since(ts) < 2*stopGrace
 }
 
 func (s *Server) watchContainerEvents(ctx context.Context) {
@@ -101,29 +104,37 @@ func (s *Server) handleContainerEvent(ctx context.Context, event runtime.Contain
 		s.system.log.ContainerEvent("INFO", event.ContainerID, event.Name, "container stopped", "")
 		s.stops.record(event.ContainerID)
 	case runtime.EventKill:
-		sig := event.Labels["signal"]
-		if sig == "15" || sig == "SIGTERM" {
-			s.system.log.ContainerEvent("INFO", event.ContainerID, event.Name, fmt.Sprintf("container stopped gracefully (signal: %s)", sig), "")
-			s.stops.record(event.ContainerID)
-			return
-		}
-		s.system.log.ContainerEvent("WARN", event.ContainerID, event.Name, fmt.Sprintf("container killed (signal: %s) — self-healing queued", sig), "")
-		s.maybeNotify(ctx, event, models.SeverityWarn, fmt.Sprintf("container %q killed (signal: %s) — attempting recovery", event.Name, sig))
-		s.enqueueHeal(ctx, event)
+		// Only a signal that was sent, and images choose their own stop signal.
+		// Whether the container ended, and why, shows when it dies.
+		s.system.log.ContainerEvent("INFO", event.ContainerID, event.Name, fmt.Sprintf("container signaled (signal: %s)", event.Labels["signal"]), "")
 	case runtime.EventDie:
 		exitCode := event.Labels["exitCode"]
-		if exitCode == "0" || s.stops.wasRecentlyStopped(event.ContainerID) {
+		if exitCode == "0" {
 			s.system.log.ContainerEvent("INFO", event.ContainerID, event.Name, fmt.Sprintf("container exited (exitCode=%s)", exitCode), "")
 			return
 		}
-		s.system.log.ContainerEvent("WARN", event.ContainerID, event.Name, "container exited unexpectedly — self-healing queued", "")
-		s.maybeNotify(ctx, event, models.SeverityWarn, fmt.Sprintf("container %q exited — attempting recovery", event.Name))
-		s.enqueueHeal(ctx, event)
+		// A stop reports after the container died.
+		time.AfterFunc(stopGrace, func() { s.handleExit(ctx, event) })
 	case runtime.EventOOM:
 		s.system.log.ContainerEvent("ERROR", event.ContainerID, event.Name, "container OOM — self-healing queued", "")
 		s.notifyOOM(ctx, event)
 		s.enqueueHeal(ctx, event)
 	}
+}
+
+// handleExit heals a container that died without being stopped.
+func (s *Server) handleExit(ctx context.Context, event runtime.ContainerEvent) {
+	if ctx.Err() != nil {
+		return
+	}
+	exitCode := event.Labels["exitCode"]
+	if s.stops.wasRecentlyStopped(event.ContainerID) {
+		s.system.log.ContainerEvent("INFO", event.ContainerID, event.Name, fmt.Sprintf("container stopped (exitCode=%s)", exitCode), "")
+		return
+	}
+	s.system.log.ContainerEvent("WARN", event.ContainerID, event.Name, fmt.Sprintf("container exited unexpectedly (exitCode=%s) — self-healing queued", exitCode), "")
+	s.maybeNotify(ctx, event, models.SeverityWarn, fmt.Sprintf("container %q exited — attempting recovery", event.Name))
+	s.enqueueHeal(ctx, event)
 }
 
 func (s *Server) maybeNotify(ctx context.Context, event runtime.ContainerEvent, severity models.NotificationSeverity, msg string) {
