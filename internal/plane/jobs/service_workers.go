@@ -336,6 +336,11 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 	if err != nil {
 		return err
 	}
+	asked := UpdateArgs{ServiceID: p.ServiceID, Image: p.ImageOverride}
+	if err := Supersede(ctx, w.h.db, job.ID, &asked); err != nil {
+		return err
+	}
+	p.ImageOverride = asked.Image
 	if svc.ManifestJSON == "" {
 		err := fmt.Errorf("service %q was never deployed; delete it and create it again", svc.Name)
 		w.h.markFailed(&svc, err)

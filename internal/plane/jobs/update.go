@@ -38,6 +38,9 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 	if err != nil {
 		return err
 	}
+	if err := Supersede(ctx, w.h.db, job.ID, &p); err != nil {
+		return err
+	}
 	if svc.ManifestJSON == "" {
 		return fmt.Errorf("no manifest for service %q", svc.Name)
 	}
