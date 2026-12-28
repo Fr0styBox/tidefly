@@ -191,6 +191,7 @@ func (a *App) buildRouter() chi.Router {
 
 	r.Use(middleware2.Recover(a.log))
 	r.Use(middleware2.RateLimitAPI())
+	r.Use(middleware2.RateLimitSignIn())
 	r.Use(middleware2.RequestID())
 	r.Use(middleware2.CORS())
 	r.Use(middleware2.SecurityHeaders())

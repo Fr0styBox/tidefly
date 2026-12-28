@@ -81,7 +81,7 @@ type RedirectScheme struct {
 
 // RateLimit is a Traefik-native rate limit (per client IP, in-memory). It sits
 // in front of the backend as volumetric flood protection — the app keeps its
-// own finer-grained limits (RateLimitAPI / RateLimitAuth).
+// own finer-grained limits (RateLimitAPI / RateLimitSignIn).
 type RateLimit struct {
 	Average int    `json:"average"`
 	Burst   int    `json:"burst"`

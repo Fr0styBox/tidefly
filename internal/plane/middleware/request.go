@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -69,18 +70,26 @@ func (rl *rateLimiter) allow(ip string) bool {
 	return true
 }
 
-// RateLimit limits requests per IP. Uses chi's RealIP header if set.
+// clientIP is the peer address; a proxy on a private address may name the client
+// in X-Real-IP.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if real := r.Header.Get("X-Real-IP"); real != "" && ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		return real
+	}
+	return host
+}
+
+// RateLimit limits requests per client IP.
 func RateLimit(rate int, window time.Duration) func(http.Handler) http.Handler {
 	rl := newRateLimiter(rate, window)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var ip string
-			if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
-				ip = realIP
-			} else {
-				ip = r.RemoteAddr
-			}
-			if !rl.allow(ip) {
+			if !rl.allow(clientIP(r)) {
 				http.Error(w, `{"message":"too many requests — please slow down"}`, http.StatusTooManyRequests)
 				return
 			}
@@ -89,9 +98,21 @@ func RateLimit(rate int, window time.Duration) func(http.Handler) http.Handler {
 	}
 }
 
-// RateLimitAuth is a stricter limiter for auth endpoints — 10 req/min per IP.
-func RateLimitAuth() func(http.Handler) http.Handler {
-	return RateLimit(10, time.Minute)
+// RateLimitSignIn allows 10 sign-ins or sign-ups per minute and IP.
+func RateLimitSignIn() func(http.Handler) http.Handler {
+	limit := RateLimit(10, time.Minute)
+	return func(next http.Handler) http.Handler {
+		limited := limit(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Only POST counts, so preflights do not use up the budget.
+			signIn := r.URL.Path == "/api/v1/auth/login" || r.URL.Path == "/api/v1/auth/register"
+			if signIn && r.Method == http.MethodPost {
+				limited.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // RateLimitAPI is the standard API limiter — 300 req/min per IP.
