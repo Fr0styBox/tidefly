@@ -70,6 +70,10 @@ func (f fake) GetContainer(_ context.Context, id string) (*runtime.ContainerDeta
 	return d, nil
 }
 
+func (fake) GetResources(context.Context, string) (*runtime.ResourceConfig, error) {
+	return &runtime.ResourceConfig{}, nil
+}
+
 func (f fake) ListContainers(context.Context, bool) ([]runtime.Container, error) {
 	return []runtime.Container{{ID: "c1", Labels: f.labels}}, nil
 }
@@ -355,6 +359,9 @@ func TestMembersReachTheirOwnContainers(t *testing.T) {
 		labels[key] = value
 		if code := call(r, "GET", "/api/v1/containers/{id}", token); code != http.StatusOK {
 			t.Errorf("%s: get = %d", key, code)
+		}
+		if code := call(r, "GET", "/api/v1/containers/{id}/resources", token); code != http.StatusOK {
+			t.Errorf("%s: resources = %d", key, code)
 		}
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/containers", nil)
 		req.Header.Set("Authorization", "Bearer "+token)

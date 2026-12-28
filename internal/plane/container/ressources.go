@@ -7,7 +7,6 @@ import (
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
-	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
 )
@@ -51,14 +50,8 @@ type updateResourcesOutput struct {
 }
 
 func (h *Handler) getResources(ctx context.Context, input *getResourcesInput) (*getResourcesOutput, error) {
-	if _, err := h.authorize(ctx, input.ID); err != nil {
-		return nil, err
-	}
-	details, err := h.runtime.GetContainer(ctx, input.ID)
+	details, err := h.authorize(ctx, input.ID)
 	if err != nil {
-		return nil, huma404("container not found")
-	}
-	if err := middleware.CheckContainerAccess(ctx, h.db, details.Labels); err != nil {
 		return nil, err
 	}
 	cfg, err := h.runtime.GetResources(ctx, input.ID)
@@ -89,14 +82,8 @@ func (h *Handler) getResources(ctx context.Context, input *getResourcesInput) (*
 }
 
 func (h *Handler) updateResources(ctx context.Context, input *updateResourcesInput) (*updateResourcesOutput, error) {
-	if _, err := h.authorize(ctx, input.ID); err != nil {
-		return nil, err
-	}
-	details, err := h.runtime.GetContainer(ctx, input.ID)
+	details, err := h.authorize(ctx, input.ID)
 	if err != nil {
-		return nil, huma404("container not found")
-	}
-	if err := middleware.CheckContainerAccess(ctx, h.db, details.Labels); err != nil {
 		return nil, err
 	}
 	if input.Body.MemoryMB > 0 && input.Body.MemoryMB < 6 {
