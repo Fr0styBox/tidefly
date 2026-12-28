@@ -2,17 +2,23 @@ package agent
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/docker"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/podman"
 	agentpb "github.com/codifystudios/tidefly/internal/proto"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/image"
-	dockernetwork "github.com/docker/docker/api/types/network"
-	dockerclient "github.com/docker/docker/client"
-	"github.com/docker/go-connections/nat"
+)
+
+const (
+	labelServiceName = "tidefly.service_name"
+	defaultNetwork   = "tidefly_proxy"
+	stopSeconds      = 10
 )
 
 type LogLine struct {
@@ -20,63 +26,64 @@ type LogLine struct {
 	IsStderr bool
 }
 
+// RuntimeClient turns the commands of the plane into calls on the runtime of
+// the worker.
 type RuntimeClient struct {
-	docker *dockerclient.Client
+	rt runtime.Runtime
 }
 
-func NewRuntimeClient(runtimeType, socketPath string) *RuntimeClient {
-	opts := []dockerclient.Opt{
-		dockerclient.WithAPIVersionNegotiation(),
+// NewRuntimeClient connects to the runtime. An empty socket means the usual one.
+func NewRuntimeClient(runtimeType, socketPath string) (*RuntimeClient, error) {
+	var (
+		rt  runtime.Runtime
+		err error
+	)
+	switch runtime.RuntimeType(runtimeType) {
+	case runtime.RuntimeDocker:
+		rt, err = docker.New(socketPath, nil)
+	case runtime.RuntimePodman:
+		rt, err = podman.New(socketPath, nil)
+	default:
+		return nil, fmt.Errorf("unknown runtime %q: use docker or podman", runtimeType)
 	}
-	if socketPath != "" {
-		opts = append(opts, dockerclient.WithHost("unix://"+socketPath))
+	if err != nil {
+		return nil, err
 	}
-	c, _ := dockerclient.NewClientWithOpts(opts...)
-	return &RuntimeClient{docker: c}
+	return &RuntimeClient{rt: rt}, nil
 }
 
-// ensureNetwork creates a bridge network on the worker if it doesn't
-// already exist. Worker hosts don't share the plane's local Docker
-// networks (they're separate machines), so a deploy referencing a network
-// name that hasn't been created there yet must provision it on demand
-// rather than fail.
+// ensureNetwork creates the network unless the worker has it. A worker does not
+// share the networks of the plane.
 func (r *RuntimeClient) ensureNetwork(ctx context.Context, name string) error {
-	if _, err := r.docker.NetworkCreate(ctx, name, dockernetwork.CreateOptions{Driver: "bridge"}); err != nil {
-		if strings.Contains(err.Error(), "already exists") {
-			return nil
-		}
-		return err
+	if _, err := r.rt.GetNetwork(ctx, name); err == nil {
+		return nil
 	}
-	return nil
+	return r.rt.CreateNetwork(ctx, name)
 }
 
 func (r *RuntimeClient) ListContainers(ctx context.Context) ([]*agentpb.Container, error) {
-	list, err := r.docker.ContainerList(ctx, container.ListOptions{All: true})
+	list, err := r.rt.ListContainers(ctx, true)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]*agentpb.Container, 0, len(list))
 	for _, c := range list {
-		name := ""
-		if len(c.Names) > 0 {
-			name = strings.TrimPrefix(c.Names[0], "/")
-		}
 		ports := make([]*agentpb.PortBinding, 0, len(c.Ports))
 		for _, p := range c.Ports {
 			ports = append(ports, &agentpb.PortBinding{
-				HostIp:        p.IP,
-				HostPort:      int32(p.PublicPort),
-				ContainerPort: int32(p.PrivatePort),
-				Protocol:      p.Type,
+				HostIp:        p.HostIP,
+				HostPort:      int32(p.HostPort),
+				ContainerPort: int32(p.ContainerPort),
+				Protocol:      p.Protocol,
 			})
 		}
 		result = append(result, &agentpb.Container{
-			Id:      c.ID[:12],
-			Name:    name,
+			Id:      c.ID,
+			Name:    c.Name,
 			Image:   c.Image,
-			Status:  c.Status,
+			Status:  c.State,
 			State:   c.State,
-			Created: c.Created * 1000,
+			Created: c.Created.UnixMilli(),
 			Labels:  c.Labels,
 			Ports:   ports,
 		})
@@ -93,7 +100,7 @@ func (r *RuntimeClient) ListServiceContainers(ctx context.Context, serviceName s
 	}
 	var result []*agentpb.Container
 	for _, ct := range all {
-		if ct.Labels["tidefly.service_name"] == serviceName {
+		if ct.Labels[labelServiceName] == serviceName {
 			result = append(result, ct)
 		}
 	}
@@ -102,42 +109,40 @@ func (r *RuntimeClient) ListServiceContainers(ctx context.Context, serviceName s
 
 // RemoveServiceContainers stops and removes all containers for a service.
 func (r *RuntimeClient) RemoveServiceContainers(ctx context.Context, serviceName string) error {
-	f := filters.NewArgs(filters.Arg("label", "tidefly.service_name="+serviceName))
-	list, err := r.docker.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
+	list, err := r.ListServiceContainers(ctx, serviceName)
 	if err != nil {
 		return err
 	}
 	for _, ct := range list {
-		_ = r.docker.ContainerStop(ctx, ct.ID, container.StopOptions{Timeout: new(10)})
-		_ = r.docker.ContainerRemove(ctx, ct.ID, container.RemoveOptions{Force: true})
+		_ = r.RemoveNamedContainer(ctx, ct.Id)
 	}
 	return nil
 }
 
-// RemoveNamedContainer stops and removes a single container by name.
+// RemoveNamedContainer stops and removes a single container by name or ID.
 func (r *RuntimeClient) RemoveNamedContainer(ctx context.Context, name string) error {
-	_ = r.docker.ContainerStop(ctx, name, container.StopOptions{Timeout: new(10)})
-	return r.docker.ContainerRemove(ctx, name, container.RemoveOptions{Force: true})
+	_ = r.StopContainer(ctx, name, stopSeconds)
+	return r.rt.DeleteContainer(ctx, name, true)
 }
 
 func (r *RuntimeClient) StartContainer(ctx context.Context, containerID string) error {
-	return r.docker.ContainerStart(ctx, containerID, container.StartOptions{})
+	return r.rt.StartContainer(ctx, containerID)
 }
 
 func (r *RuntimeClient) StopContainer(ctx context.Context, containerID string, timeoutSec int32) error {
 	t := int(timeoutSec)
 	if t == 0 {
-		t = 10
+		t = stopSeconds
 	}
-	return r.docker.ContainerStop(ctx, containerID, container.StopOptions{Timeout: &t})
+	return r.rt.StopContainer(ctx, containerID, runtime.StopOptions{Timeout: &t})
 }
 
 func (r *RuntimeClient) RestartContainer(ctx context.Context, containerID string) error {
-	return r.docker.ContainerRestart(ctx, containerID, container.StopOptions{Timeout: new(10)})
+	return r.rt.RestartContainer(ctx, containerID, runtime.StopOptions{Timeout: new(stopSeconds)})
 }
 
 func (r *RuntimeClient) RemoveContainer(ctx context.Context, containerID string, force bool) error {
-	return r.docker.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: force})
+	return r.rt.DeleteContainer(ctx, containerID, force)
 }
 
 func (r *RuntimeClient) StreamLogs(
@@ -148,14 +153,9 @@ func (r *RuntimeClient) StreamLogs(
 ) (<-chan LogLine, error) {
 	tail := "50"
 	if tailLines > 0 {
-		tail = fmt.Sprintf("%d", tailLines)
+		tail = strconv.Itoa(int(tailLines))
 	}
-	reader, err := r.docker.ContainerLogs(ctx, containerID, container.LogsOptions{
-		ShowStdout: true,
-		ShowStderr: true,
-		Follow:     follow,
-		Tail:       tail,
-	})
+	reader, err := r.rt.ContainerLogs(ctx, containerID, runtime.LogOptions{Follow: follow, Tail: tail})
 	if err != nil {
 		return nil, err
 	}
@@ -163,23 +163,18 @@ func (r *RuntimeClient) StreamLogs(
 	go func() {
 		defer close(ch)
 		defer func() { _ = reader.Close() }()
-		buf := make([]byte, 8192)
+		// Every line comes with 8 bytes of header: the stream and the length.
+		header := make([]byte, 8)
 		for {
-			header := make([]byte, 8)
 			if _, err := io.ReadFull(reader, header); err != nil {
 				return
 			}
-			isStderr := header[0] == 2
-			size := int(header[4])<<24 | int(header[5])<<16 | int(header[6])<<8 | int(header[7])
-			if size > len(buf) {
-				buf = make([]byte, size)
-			}
-			if _, err := io.ReadFull(reader, buf[:size]); err != nil {
+			payload := make([]byte, binary.BigEndian.Uint32(header[4:]))
+			if _, err := io.ReadFull(reader, payload); err != nil {
 				return
 			}
-			line := strings.TrimRight(string(buf[:size]), "\n")
 			select {
-			case ch <- LogLine{Text: line, IsStderr: isStderr}:
+			case ch <- LogLine{Text: strings.TrimRight(string(payload), "\n"), IsStderr: header[0] == 2}:
 			case <-ctx.Done():
 				return
 			}
@@ -188,111 +183,86 @@ func (r *RuntimeClient) StreamLogs(
 	return ch, nil
 }
 
+// Deploy replaces the container of a service and returns its ID and the host
+// port of its first port.
 func (r *RuntimeClient) Deploy(ctx context.Context, cmd *agentpb.CmdDeploy) (string, int32, error) {
-	out, err := r.docker.ImagePull(ctx, cmd.Image, image.PullOptions{})
-	if err != nil {
+	// A tag such as latest may have moved since the last deploy.
+	if err := r.rt.RefreshImage(ctx, cmd.Image); err != nil {
 		return "", 0, fmt.Errorf("pull image %s: %w", cmd.Image, err)
 	}
-	defer func() { _ = out.Close() }()
-	if _, err := io.Copy(io.Discard, out); err != nil {
-		return "", 0, fmt.Errorf("drain pull output: %w", err)
+	spec := containerSpec(cmd)
+	if err := r.ensureNetwork(ctx, spec.Network); err != nil {
+		return "", 0, fmt.Errorf("ensure network %q: %w", spec.Network, err)
 	}
-
-	portBindings := nat.PortMap{}
-	exposedPorts := nat.PortSet{}
-	var primaryContainerPort nat.Port
-	for _, p := range cmd.Ports {
-		cp := nat.Port(fmt.Sprintf("%d/%s", p.ContainerPort, p.Protocol))
-		exposedPorts[cp] = struct{}{}
-		if primaryContainerPort == "" {
-			primaryContainerPort = cp
-		}
-		// Always publish, even with HostPort==0 — Docker auto-assigns a free
-		// host port in that case. This is what lets a worker-hosted service
-		// be reachable at all: unlike local (same-host) services, Traefik
-		// can't resolve the container by Docker network name across hosts,
-		// it needs worker_ip:host_port.
-		hostPort := ""
-		if p.HostPort > 0 {
-			hostPort = fmt.Sprintf("%d", p.HostPort)
-		}
-		portBindings[cp] = []nat.PortBinding{{HostPort: hostPort}}
+	if err := r.rt.CreateContainer(ctx, spec); err != nil {
+		return "", 0, err
 	}
-
-	resources := container.Resources{}
-	if cmd.Limits != nil {
-		resources.Memory = cmd.Limits.MemoryBytes
-		resources.CPUShares = int64(cmd.Limits.CpuShares)
+	details, err := r.rt.GetContainer(ctx, spec.Name)
+	if err != nil {
+		return "", 0, fmt.Errorf("inspect %q: %w", spec.Name, err)
 	}
+	return details.ID, assignedPort(details, spec.Ports), nil
+}
 
+func containerSpec(cmd *agentpb.CmdDeploy) runtime.ContainerSpec {
 	labels := map[string]string{
-		"tidefly.project_id":   cmd.ProjectId,
-		"tidefly.service_name": cmd.ServiceName,
-		"tidefly.managed":      "true",
+		"tidefly.project_id": cmd.ProjectId,
+		labelServiceName:     cmd.ServiceName,
+		"tidefly.managed":    runtime.LabelTrue,
 	}
 	for k, v := range cmd.Labels {
 		labels[k] = v
 	}
-
-	containerName := fmt.Sprintf("tidefly_%s_%s", cmd.ProjectId, cmd.ServiceName)
-	if err := r.makeRoom(ctx, containerName, labels); err != nil {
-		return "", 0, err
+	spec := runtime.ContainerSpec{
+		Name:    fmt.Sprintf("tidefly_%s_%s", cmd.ProjectId, cmd.ServiceName),
+		Image:   cmd.Image,
+		Env:     cmd.Env,
+		Args:    cmd.Command,
+		Labels:  labels,
+		Restart: cmd.RestartPolicy,
+		Network: cmd.Network,
 	}
-
-	if cmd.Network != "" {
-		if err := r.ensureNetwork(ctx, cmd.Network); err != nil {
-			return "", 0, fmt.Errorf("ensure network %q: %w", cmd.Network, err)
+	if spec.Network == "" {
+		spec.Network = defaultNetwork
+	}
+	// Always published: the proxy reaches a worker only over a host port. An
+	// empty one is picked by the runtime.
+	for _, p := range cmd.Ports {
+		host := ""
+		if p.HostPort > 0 {
+			host = strconv.Itoa(int(p.HostPort))
+		}
+		spec.Ports = append(spec.Ports, runtime.PortBinding{
+			HostPort: host, ContainerPort: int(p.ContainerPort), Protocol: p.Protocol,
+		})
+	}
+	for _, v := range cmd.Volumes {
+		spec.Volumes = append(spec.Volumes, runtime.VolumeMount{Name: v.Source, Mount: v.Target, ReadOnly: v.ReadOnly})
+	}
+	if h := cmd.Healthcheck; h != nil {
+		ms := func(v int64) time.Duration { return time.Duration(v) * time.Millisecond }
+		spec.Healthcheck = &runtime.Healthcheck{
+			Test:        h.Test,
+			Interval:    ms(h.IntervalMs),
+			Timeout:     ms(h.TimeoutMs),
+			Retries:     int(h.Retries),
+			StartPeriod: ms(h.StartPeriodMs),
 		}
 	}
-
-	resp, err := r.docker.ContainerCreate(
-		ctx,
-		&container.Config{
-			Image:        cmd.Image,
-			Env:          cmd.Env,
-			Cmd:          cmd.Command,
-			Healthcheck:  healthConfig(cmd.Healthcheck),
-			Labels:       labels,
-			ExposedPorts: exposedPorts,
-		},
-		&container.HostConfig{
-			PortBindings:  portBindings,
-			NetworkMode:   container.NetworkMode(cmd.Network),
-			Resources:     resources,
-			Mounts:        volumeMounts(cmd.Volumes),
-			RestartPolicy: restartPolicy(cmd.RestartPolicy),
-		},
-		nil, nil, containerName,
-	)
-	if err != nil {
-		return "", 0, fmt.Errorf("create container: %w", err)
+	if l := cmd.Limits; l != nil {
+		spec.Resources = runtime.Resources{Memory: l.MemoryBytes, CPUShares: int64(l.CpuShares)}
 	}
-	if err := r.docker.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
-		return "", 0, fmt.Errorf("start container: %w", err)
-	}
-
-	var assignedPort int32
-	if primaryContainerPort != "" {
-		assignedPort = r.readAssignedPort(ctx, resp.ID, primaryContainerPort)
-	}
-
-	return resp.ID[:12], assignedPort, nil
+	return spec
 }
 
-// readAssignedPort inspects a just-started container to find the host port
-// Docker actually bound the given container port to — needed because a
-// dynamic request (HostPort==0 at create time) doesn't tell us the result
-// until the container is running.
-func (r *RuntimeClient) readAssignedPort(ctx context.Context, containerID string, containerPort nat.Port) int32 {
-	info, err := r.docker.ContainerInspect(ctx, containerID)
-	if err != nil {
+func assignedPort(d *runtime.ContainerDetails, wanted []runtime.PortBinding) int32 {
+	if len(wanted) == 0 {
 		return 0
 	}
-	bindings, ok := info.NetworkSettings.Ports[containerPort]
-	if !ok || len(bindings) == 0 {
-		return 0
+	for _, p := range d.Ports {
+		if int(p.ContainerPort) == wanted[0].ContainerPort && p.HostPort > 0 {
+			return int32(p.HostPort)
+		}
 	}
-	var port int
-	_, _ = fmt.Sscanf(bindings[0].HostPort, "%d", &port)
-	return int32(port)
+	return 0
 }

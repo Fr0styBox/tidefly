@@ -16,7 +16,7 @@ func setDefaults() {
 	viper.SetDefault("PLANE_RETRY_DELAY", "5s")
 
 	viper.SetDefault("RUNTIME_TYPE", "docker")
-	viper.SetDefault("RUNTIME_SOCKET", "/var/run/docker.sock")
+	viper.SetDefault("RUNTIME_SOCKET", "")
 
 	viper.SetDefault("LOG_LEVEL", "info")
 	viper.SetDefault("AGENT_ENV_FILE", "/etc/tidefly-agent/.env")

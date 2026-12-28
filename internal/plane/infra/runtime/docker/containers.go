@@ -136,25 +136,29 @@ func (d *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 	}, nil
 }
 
-// CreateContainer creates and immediately starts a container from a ContainerSpec.
 // PullImage fetches the image unless it is there already.
 func (d *Runtime) PullImage(ctx context.Context, ref string) error {
 	if _, err := d.client.ImageInspect(ctx, ref); err == nil {
 		return nil
 	}
+	return d.RefreshImage(ctx, ref)
+}
+
+// RefreshImage asks the registry even if the image is there.
+func (d *Runtime) RefreshImage(ctx context.Context, ref string) error {
 	reader, err := d.client.ImagePull(ctx, ref, image.PullOptions{})
 	if err != nil {
 		return fmt.Errorf("docker pull image %q: %w", ref, err)
 	}
-	_, _ = io.Copy(io.Discard, reader)
-	_ = reader.Close()
+	defer func() { _ = reader.Close() }()
 	// Errors after the start of a pull only show in its output.
-	if _, err := d.client.ImageInspect(ctx, ref); err != nil {
+	if err := pullError(reader); err != nil {
 		return fmt.Errorf("docker pull image %q: %w", ref, err)
 	}
 	return nil
 }
 
+// CreateContainer creates and immediately starts a container from a ContainerSpec.
 func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpec) error {
 	if err := d.PullImage(ctx, spec.Image); err != nil {
 		return err

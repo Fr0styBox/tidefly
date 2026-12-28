@@ -2,7 +2,10 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -84,4 +87,22 @@ func (d *Runtime) InspectImage(ctx context.Context, tag string) (*runtime.ImageI
 		Cmd:        inspect.Config.Cmd,
 		Entrypoint: inspect.Config.Entrypoint,
 	}, nil
+}
+
+// pullError returns the failure a pull reports in its output.
+func pullError(r io.Reader) error {
+	dec := json.NewDecoder(r)
+	for {
+		var line struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&line); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if line.Error != "" {
+			return errors.New(line.Error)
+		}
+	}
 }

@@ -28,6 +28,7 @@ type Agent struct {
 	cfg     *config.Config
 	version string
 	id      string
+	rt      *RuntimeClient
 }
 
 func New(cfg *config.Config, version string) (*Agent, error) {
@@ -35,7 +36,11 @@ func New(cfg *config.Config, version string) (*Agent, error) {
 	if id == "" {
 		id = uuid.New().String()
 	}
-	return &Agent{cfg: cfg, version: version, id: id}, nil
+	rt, err := NewRuntimeClient(cfg.Runtime.Type, cfg.Runtime.SocketPath)
+	if err != nil {
+		return nil, err
+	}
+	return &Agent{cfg: cfg, version: version, id: id, rt: rt}, nil
 }
 
 func (a *Agent) Run(ctx context.Context) error {
@@ -216,7 +221,7 @@ func (a *Agent) connect(ctx context.Context) error {
 	go a.heartbeatLoop(ctx, stream, heartbeatDone)
 	defer close(heartbeatDone)
 
-	handler := NewCommandHandler(a.cfg, stream)
+	handler := NewCommandHandler(a.cfg, stream, a.rt)
 	for {
 		msg, err := stream.Recv()
 		if err != nil {
@@ -311,8 +316,7 @@ func grpcToHTTP(grpcEndpoint string) string {
 }
 
 func (a *Agent) countContainers(ctx context.Context) int {
-	rt := NewRuntimeClient(a.cfg.Runtime.Type, a.cfg.Runtime.SocketPath)
-	containers, err := rt.ListContainers(ctx)
+	containers, err := a.rt.ListContainers(ctx)
 	if err != nil {
 		return 0
 	}

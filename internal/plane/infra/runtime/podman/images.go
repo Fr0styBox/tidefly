@@ -21,6 +21,12 @@ func (p *Runtime) PullImage(ctx context.Context, ref string) error {
 	if ok, err := p.c.ImageExists(ctx, img); err == nil && ok {
 		return nil
 	}
+	return p.RefreshImage(ctx, img)
+}
+
+// RefreshImage asks the registry even if the image is there.
+func (p *Runtime) RefreshImage(ctx context.Context, ref string) error {
+	img := qualifyImage(ref)
 	stream, err := p.c.ImagePull(ctx, img, image.PullOptions{})
 	if err != nil {
 		return fmt.Errorf("podman pull image %q: %w", img, err)

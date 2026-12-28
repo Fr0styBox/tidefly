@@ -17,11 +17,11 @@ type CommandHandler struct {
 	rt     *RuntimeClient
 }
 
-func NewCommandHandler(cfg *config.Config, stream agentpb.AgentService_ConnectClient) *CommandHandler {
+func NewCommandHandler(cfg *config.Config, stream agentpb.AgentService_ConnectClient, rt *RuntimeClient) *CommandHandler {
 	return &CommandHandler{
 		cfg:    cfg,
 		stream: stream,
-		rt:     NewRuntimeClient(cfg.Runtime.Type, cfg.Runtime.SocketPath),
+		rt:     rt,
 	}
 }
 

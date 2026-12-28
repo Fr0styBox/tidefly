@@ -79,10 +79,6 @@ func (c *Config) validate() error {
 		errs = append(errs, "PLANE_TOKEN is required for first-time registration (generate one in the Tidefly UI)")
 	}
 
-	if c.Runtime.SocketPath == "" {
-		errs = append(errs, "RUNTIME_SOCKET is required")
-	}
-
 	if len(errs) > 0 {
 		return errors.New("config validation failed:\n  - " + strings.Join(errs, "\n  - "))
 	}
