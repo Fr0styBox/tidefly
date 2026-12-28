@@ -73,6 +73,7 @@ func (deleteArgs) Kind() string { return "service:delete" }
 type DeployInput struct {
 	ManifestJSON     string `json:"manifest_json,omitempty"`
 	Image            string `json:"image,omitempty"`
+	Manifest         string `json:"manifest,omitempty" maxLength:"262144" doc:"tidefly.yaml, as YAML or JSON"`
 	ComposeYAML      string `json:"compose,omitempty"`
 	Dockerfile       string `json:"dockerfile,omitempty"`
 	GitURL           string `json:"git_url,omitempty"`

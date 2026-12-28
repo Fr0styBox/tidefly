@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./tidefly.schema.json
+# An image built from a Git repository: git://host/owner/repo#branch.
+apiVersion: tidefly/v1
+kind: service
+metadata:
+  name: app
+spec:
+  container:
+    build:
+      context: git://github.com/example/app#main
+      dockerfile: Dockerfile
+  expose:
+    port: 8080
+    domain: app.example.com
+    tls: true

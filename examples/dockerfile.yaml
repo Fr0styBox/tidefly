@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=./tidefly.schema.json
+# An image built from a Dockerfile written in the manifest.
+apiVersion: tidefly/v1
+kind: service
+metadata:
+  name: hello
+spec:
+  container:
+    build:
+      dockerfileInline: |
+        FROM nginx:alpine
+        RUN echo hello > /usr/share/nginx/html/index.html
+  expose:
+    port: 80
+    domain: hello.example.com
+    tls: true

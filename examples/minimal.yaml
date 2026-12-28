@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./tidefly.schema.json
+# The smallest service: one image behind a domain.
+apiVersion: tidefly/v1
+kind: service
+metadata:
+  name: whoami
+spec:
+  container:
+    image: traefik/whoami:latest
+  expose:
+    domain: whoami.example.com
+    tls: true

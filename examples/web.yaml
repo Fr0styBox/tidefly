@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=./tidefly.schema.json
+# Environment, a volume, a health check and autoscaling.
+apiVersion: tidefly/v1
+kind: service
+metadata:
+  name: web
+spec:
+  container:
+    image: nginx:alpine
+    env:
+      - name: TZ
+        value: Europe/Berlin
+    volumes:
+      - name: web-content
+        mountPath: /usr/share/nginx/html
+  expose:
+    port: 80
+    domain: web.example.com
+    tls: true
+  health:
+    http: /
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    startupGrace: 30s
+  scaling:
+    restart: always
+    strategy: blue-green
+    autoscaling:
+      enabled: true
+      metric: cpu
+      target: 70
+      min: 1
+      max: 3

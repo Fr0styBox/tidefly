@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./tidefly.schema.json
+# A Docker Compose file deployed as one stack.
+apiVersion: tidefly/v1
+kind: stack
+metadata:
+  name: blog
+spec:
+  domain: blog.example.com
+  expose: true
+  compose: |
+    services:
+      web:
+        image: wordpress:apache
+        ports:
+          - "80:80"
+        environment:
+          WORDPRESS_DB_HOST: db
+          WORDPRESS_DB_USER: blog
+          WORDPRESS_DB_PASSWORD: change-me
+          WORDPRESS_DB_NAME: blog
+        depends_on:
+          db:
+            condition: service_healthy
+      db:
+        image: mariadb:11
+        environment:
+          MARIADB_DATABASE: blog
+          MARIADB_USER: blog
+          MARIADB_PASSWORD: change-me
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        volumes:
+          - data:/var/lib/mysql
+        healthcheck:
+          test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+          interval: 10s
+          retries: 10

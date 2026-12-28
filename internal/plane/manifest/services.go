@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -76,6 +77,17 @@ type createOutput struct {
 func (h *Handler) create(ctx context.Context, input *serviceCreateInput) (*createOutput, error) {
 	if err := h.authorizeDeploy(ctx, input.Body.ProjectID, input.Body.GitIntegrationID); err != nil {
 		return nil, err
+	}
+	// Only what a user wrote is read strictly; templates come as they are.
+	if text := cmp.Or(input.Body.Manifest, input.Body.ManifestJSON); text != "" {
+		if input.Body.Manifest != "" && input.Body.ManifestJSON != "" {
+			return nil, huma400("give manifest or manifest_json, not both")
+		}
+		normalized, err := Normalize([]byte(text))
+		if err != nil {
+			return nil, huma400(err.Error())
+		}
+		input.Body.ManifestJSON = normalized
 	}
 	result, err := h.mgr.Create(ctx, input.Body)
 	if err != nil {
