@@ -58,6 +58,32 @@ jobs:
       - name: Build
         run: CGO_ENABLED=0 go build ./...
 
+  # The runtime tests need a real one. Podman and rootless Docker run in a
+  # privileged container, Docker itself is the one of the runner.
+  runtimes:
+    name: Runtime ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [docker, docker-rootless, v5.8, v5.8-rootless, v6.2, v6.2-rootless]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Test
+        env:
+          TARGET: ${{ matrix.target }}
+          PODMAN: sudo podman
+        run: |
+          case "$TARGET" in
+            docker) TEST_RUNTIME=docker go test -count=1 -v -run '^(TestContract|TestDeploy)$' ./tests/plane/runtime ./tests/agent ;;
+            docker-rootless) scripts/test-docker-rootless.sh ;;
+            *) scripts/test-podman.sh "$TARGET" ;;
+          esac
+
   web:
     name: Web
     runs-on: ubuntu-latest
