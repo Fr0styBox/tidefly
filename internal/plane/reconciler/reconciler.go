@@ -302,10 +302,7 @@ func (r *Reconciler) diffRemote(svc *models.Service, resolved *manifest.Resolved
 func (r *Reconciler) diff(svc *models.Service, resolved *manifest.ResolvedManifest, actual []runtime.Container) Delta {
 	base := Delta{ServiceID: svc.ID.String(), ServiceName: svc.Name}
 
-	desiredReplicas := resolved.Scaling.Replicas
-	if desiredReplicas < 1 {
-		desiredReplicas = 1
-	}
+	lowest, highest := manifest.ReplicaRange(resolved.Scaling)
 
 	running := countRunning(actual)
 
@@ -322,18 +319,18 @@ func (r *Reconciler) diff(svc *models.Service, resolved *manifest.ResolvedManife
 		}
 	}
 
-	if running < desiredReplicas {
+	if running < lowest {
 		return Delta{
 			Action:      ActionScaleUp,
-			Reason:      fmt.Sprintf("replicas %d < desired %d", running, desiredReplicas),
+			Reason:      fmt.Sprintf("replicas %d < desired %d", running, lowest),
 			ServiceID:   base.ServiceID,
 			ServiceName: base.ServiceName,
 		}
 	}
-	if running > desiredReplicas {
+	if running > highest {
 		return Delta{
 			Action:      ActionScaleDown,
-			Reason:      fmt.Sprintf("replicas %d > desired %d", running, desiredReplicas),
+			Reason:      fmt.Sprintf("replicas %d > desired %d", running, highest),
 			ServiceID:   base.ServiceID,
 			ServiceName: base.ServiceName,
 		}

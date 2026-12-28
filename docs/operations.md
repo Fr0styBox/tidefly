@@ -157,3 +157,12 @@ service also sits on the proxy network, so:
 
 A service whose first deploy fails stays, with the error, and keeps its name until you delete it. A
 deploy still unfinished after 20 minutes is marked as failed at the next health check.
+
+## Autoscaling
+
+With `scaling.autoscaling.enabled`, a service runs between `min` and `max` containers; `replicas` does
+not apply. It scales by the chosen `metric`, `cpu` or `memory`, against `target` percent. `requests`
+is not measured yet, so nothing scales by it. Services on workers are not autoscaled.
+
+Earlier versions checked this about once a day, so after upgrading, services with autoscaling turned
+on start to scale.

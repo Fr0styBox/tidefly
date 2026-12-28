@@ -28,10 +28,7 @@ func (r *Reconciler) rolling(ctx context.Context, svc *models.Service, resolved 
 		}
 	}
 
-	desiredReplicas := resolved.Scaling.Replicas
-	if desiredReplicas < 1 {
-		desiredReplicas = 1
-	}
+	desiredReplicas, _ := manifest.ReplicaRange(resolved.Scaling)
 
 	isPodman := r.rt.Type() == runtime.RuntimePodman
 	network, err := manifest.Network(ctx, r.db, r.rt, svc.ProjectID)

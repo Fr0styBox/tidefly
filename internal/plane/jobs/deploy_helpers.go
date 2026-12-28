@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -142,59 +141,9 @@ func readContainerStats(ctx context.Context, rt runtime.Runtime, id string) (*co
 	}
 	defer func() { _ = rc.Close() }()
 
-	data := make([]byte, 65536)
-	n, _ := rc.Read(data)
-	data = data[:n]
-
-	// Try Docker stats format first
-	var ds struct {
-		CPUStats struct {
-			CPUUsage struct {
-				TotalUsage uint64 `json:"total_usage"`
-			} `json:"cpu_usage"`
-			SystemCPUUsage uint64 `json:"system_cpu_usage"`
-			OnlineCPUs     int    `json:"online_cpus"`
-		} `json:"cpu_stats"`
-		PreCPUStats struct {
-			CPUUsage struct {
-				TotalUsage uint64 `json:"total_usage"`
-			} `json:"cpu_usage"`
-			SystemCPUUsage uint64 `json:"system_cpu_usage"`
-		} `json:"precpu_stats"`
-		MemoryStats struct {
-			Usage uint64 `json:"usage"`
-			Limit uint64 `json:"limit"`
-			Stats struct {
-				Cache uint64 `json:"cache"`
-			} `json:"stats"`
-		} `json:"memory_stats"`
+	cpu, memory, err := ReadStats(rc)
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &ds); err == nil && ds.CPUStats.SystemCPUUsage > 0 {
-		cpuDelta := float64(ds.CPUStats.CPUUsage.TotalUsage) - float64(ds.PreCPUStats.CPUUsage.TotalUsage)
-		sysDelta := float64(ds.CPUStats.SystemCPUUsage) - float64(ds.PreCPUStats.SystemCPUUsage)
-		cpus := ds.CPUStats.OnlineCPUs
-		if cpus == 0 {
-			cpus = 1
-		}
-		var cpu float64
-		if sysDelta > 0 {
-			cpu = (cpuDelta / sysDelta) * float64(cpus) * 100
-		}
-		var mem float64
-		if ds.MemoryStats.Limit > 0 {
-			mem = float64(ds.MemoryStats.Usage-ds.MemoryStats.Stats.Cache) / float64(ds.MemoryStats.Limit) * 100
-		}
-		return &containerMetrics{cpuPercent: cpu, memPercent: mem}, nil
-	}
-
-	// Fallback: Podman stats format
-	var ps struct {
-		CPU     float64 `json:"CPU"`
-		MemPerc float64 `json:"MemPerc"`
-	}
-	if err := json.Unmarshal(data, &ps); err == nil {
-		return &containerMetrics{cpuPercent: ps.CPU, memPercent: ps.MemPerc}, nil
-	}
-
-	return nil, fmt.Errorf("unknown stats format")
+	return &containerMetrics{cpuPercent: cpu, memPercent: memory}, nil
 }

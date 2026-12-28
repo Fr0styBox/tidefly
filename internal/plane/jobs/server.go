@@ -132,21 +132,21 @@ func buildPeriodicJobs(cfg config.JobsConfig) []*river.PeriodicJob {
 		river.NewPeriodicJob(
 			river.PeriodicInterval(30*time.Second),
 			func() (river.JobArgs, *river.InsertOpts) {
-				return HealthCheckArgs{}, &river.InsertOpts{Queue: queueCritical, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+				return HealthCheckArgs{}, TickOpts(queueCritical)
 			},
 			nil,
 		),
 		river.NewPeriodicJob(
 			river.PeriodicInterval(30*time.Second),
 			func() (river.JobArgs, *river.InsertOpts) {
-				return AutoscaleArgs{}, &river.InsertOpts{Queue: queueCritical, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+				return AutoscaleArgs{}, TickOpts(queueCritical)
 			},
 			nil,
 		),
 		river.NewPeriodicJob(
 			river.PeriodicInterval(6*time.Hour),
 			func() (river.JobArgs, *river.InsertOpts) {
-				return UpdateCheckArgs{}, &river.InsertOpts{Queue: queueLow, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+				return UpdateCheckArgs{}, TickOpts(queueLow)
 			},
 			&river.PeriodicJobOpts{RunOnStart: true},
 		),

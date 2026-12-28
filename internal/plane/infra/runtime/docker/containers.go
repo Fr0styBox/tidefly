@@ -239,6 +239,14 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		return fmt.Errorf("docker create container %q: %w", spec.Name, err)
 	}
 
+	started := false
+	defer func() {
+		// A container that did not come up would be in the way of the next try.
+		if !started {
+			_ = d.client.ContainerRemove(context.WithoutCancel(ctx), resp.ID, container.RemoveOptions{Force: true})
+		}
+	}()
+
 	// A name that several networks know is looked up in the one with the highest
 	// priority first (Docker 28). The stack comes before project and proxy.
 	if spec.Link != nil {
@@ -255,6 +263,7 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	if err := d.client.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
 		return fmt.Errorf("docker start container %q: %w", spec.Name, err)
 	}
+	started = true
 	return nil
 }
 

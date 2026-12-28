@@ -14,10 +14,7 @@ import (
 
 func open(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		dsn = os.Getenv("DATABASE_URL")
-	}
+	dsn := testDSN()
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
@@ -29,6 +26,13 @@ func open(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func testDSN() string {
+	if dsn := os.Getenv("TEST_DATABASE_URL"); dsn != "" {
+		return dsn
+	}
+	return os.Getenv("DATABASE_URL")
 }
 
 func project(t *testing.T, db *gorm.DB) string {

@@ -153,17 +153,17 @@ func (m *Manager) BuildView(ctx context.Context, svc *models.Service) (rv *Runti
 		}
 		rv.Replicas = running
 	}
-	desiredReplicas := 1
-	if svc.ManifestJSON != "" {
-		var raw ServiceManifest
-		if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err == nil {
-			if raw.Spec.Scaling != nil && raw.Spec.Scaling.Replicas > 0 {
-				desiredReplicas = raw.Spec.Scaling.Replicas
-			}
+	// Without a manifest, or with one that does not resolve, one container is expected.
+	var scaling ResolvedScaling
+	var raw ServiceManifest
+	if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err == nil {
+		if resolved, err := Resolve(&raw); err == nil {
+			scaling = resolved.Scaling
 		}
 	}
+	lowest, highest := ReplicaRange(scaling)
 	notRunning := rv == nil || rv.Status != string(runtime.StatusRunning)
-	replicaDrift := rv != nil && rv.Replicas != desiredReplicas
+	replicaDrift := rv != nil && (rv.Replicas < lowest || rv.Replicas > highest)
 	dv = &DriftView{NotRunning: notRunning, ReplicaDrift: replicaDrift, HasDrift: notRunning || replicaDrift}
 	return rv, dv
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"gorm.io/gorm"
@@ -43,7 +44,7 @@ func (p *Runtime) Ping(ctx context.Context) error {
 }
 
 func (p *Runtime) ContainerStats(ctx context.Context, id string) (io.ReadCloser, error) {
-	resp, err := p.c.get(ctx, "/libpod/containers/"+escPath(id)+"/stats", nil)
+	resp, err := p.c.get(ctx, "/libpod/containers/"+escPath(id)+"/stats", url.Values{"stream": {"false"}})
 	if err != nil {
 		return nil, fmt.Errorf("podman stats: %w", err)
 	}

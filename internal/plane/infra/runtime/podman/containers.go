@@ -410,6 +410,14 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		)
 	}
 
+	started := false
+	defer func() {
+		// A container that did not come up would be in the way of the next try.
+		if !started {
+			_ = p.DeleteContainer(context.WithoutCancel(ctx), createResp.ID, true)
+		}
+	}()
+
 	// Start using the ID from the create response — no extra inspect needed
 	_, startBody, err := p.c.post(ctx, "/libpod/containers/"+escPath(createResp.ID)+"/start", nil, nil)
 	if err != nil {
@@ -426,6 +434,7 @@ func (p *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		}
 	}
 
+	started = true
 	return nil
 }
 

@@ -791,82 +791,6 @@ func (h *ServiceWorkers) notifyHealRecovered(ctx context.Context, serviceName st
 
 // ── Health Check ──────────────────────────────────────────────────────────────
 
-type HealthCheckWorker struct {
-	river.WorkerDefaults[HealthCheckArgs]
-	h *ServiceWorkers
-}
-
-func (w *HealthCheckWorker) Work(ctx context.Context, _ *river.Job[HealthCheckArgs]) error {
-	var services []models.Service
-	if err := w.h.db.Where("manifest_service = ? AND status NOT IN ?", true, []models.ServiceStatus{
-		models.ServiceStatusStopped,
-		models.ServiceStatusRestarting,
-	}).Find(&services).Error; err != nil {
-		return fmt.Errorf("list manifest: %w", err)
-	}
-	if len(services) == 0 {
-		return nil
-	}
-
-	containers, err := w.h.rt.ListContainers(ctx, true)
-	if err != nil {
-		return fmt.Errorf("list containers: %w", err)
-	}
-	running := make(map[string]runtime.ContainerStatus)
-	for _, ct := range containers {
-		if name := ct.Labels["tidefly.service"]; name != "" {
-			running[name] = ct.Status
-		}
-	}
-
-	healed := 0
-	for i := range services {
-		svc := &services[i]
-
-		if svc.Status == models.ServiceStatusDeploying {
-			if err := ExpireDeploy(ctx, w.h.db, svc); err != nil {
-				w.h.log.Warnw("jobs", "healthcheck: expire deploy", "service", svc.Name, "error", err)
-			}
-			continue
-		}
-		// Never deployed, so there is nothing to restart.
-		if svc.Name == "" || svc.ManifestJSON == "" {
-			continue
-		}
-		if svc.WorkerID != "" {
-			if w.h.agentClient != nil && !w.h.agentClient.IsConnected(svc.WorkerID) {
-				w.h.log.Warn("jobs", fmt.Sprintf("worker %s offline for service %q", svc.WorkerID, svc.Name))
-			}
-			continue
-		}
-		status, exists := running[svc.Name]
-		if exists && !runtime.NeedsRestart(status) {
-			if svc.Status != models.ServiceStatusRunning {
-				w.h.db.Model(svc).Update("status", models.ServiceStatusRunning)
-			}
-			continue
-		}
-		if down, err := manifest.LeftDown(ctx, w.h.db, svc, manifest.Up(containers, svc.Name)); down || err != nil {
-			if err != nil {
-				w.h.log.Warnw("jobs", "healthcheck: restart policy", "service", svc.Name, "error", err)
-			}
-			continue
-		}
-		if err := w.h.restartService(ctx, svc); err != nil {
-			w.h.db.Model(svc).Update("status", models.ServiceStatusFailed)
-			w.h.notifyHealFailed(ctx, svc.Name, err)
-			continue
-		}
-		w.h.db.Model(svc).Update("status", models.ServiceStatusRunning)
-		w.h.notifyHealRecovered(ctx, svc.Name)
-		healed++
-	}
-	if healed > 0 {
-		w.h.log.Info("jobs", fmt.Sprintf("healthcheck: %d service(s) restarted", healed))
-	}
-	return nil
-}
-
 // ── Autoscale ─────────────────────────────────────────────────────────────────
 
 const (
@@ -902,6 +826,9 @@ type AutoscaleWorker struct {
 	h *ServiceWorkers
 }
 
+// Timeout leaves time to measure many containers, a second or two each.
+func (w *AutoscaleWorker) Timeout(*river.Job[AutoscaleArgs]) time.Duration { return buildTimeout }
+
 func (w *AutoscaleWorker) Work(ctx context.Context, _ *river.Job[AutoscaleArgs]) error {
 	var services []models.Service
 	if err := w.h.db.Where("manifest_service = ? AND status = ?", true, models.ServiceStatusRunning).
@@ -917,7 +844,8 @@ func (w *AutoscaleWorker) Work(ctx context.Context, _ *river.Job[AutoscaleArgs])
 }
 
 func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Service) error {
-	if svc.ManifestJSON == "" {
+	// The containers of a worker cannot be scaled from here yet.
+	if svc.ManifestJSON == "" || svc.WorkerID != "" {
 		return nil
 	}
 	var raw manifest.ServiceManifest
@@ -935,10 +863,6 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 
 	now := time.Now()
 	entry := w.h.scaleHistory.get(svc.Name)
-
-	if svc.WorkerID != "" && w.h.agentClient != nil && w.h.agentClient.IsConnected(svc.WorkerID) {
-		return w.processWorkerAutoscale(ctx, svc, resolved, as, now, entry)
-	}
 
 	containers, err := w.h.rt.ListContainers(ctx, false)
 	if err != nil {
@@ -969,13 +893,19 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 		return nil
 	}
 
-	avgCPU := totalCPU / float64(measured)
-	avgMem := totalMem / float64(measured)
+	load, ok := Load(as.Metric, totalCPU/float64(measured), totalMem/float64(measured))
+	if !ok {
+		return nil
+	}
 	target := float64(as.Target)
 	current := len(svcContainers)
+	// Measuring took a while.
+	if same, err := Unchanged(ctx, w.h.db, svc); err != nil || !same {
+		return err
+	}
 
 	switch {
-	case (avgCPU >= target || avgMem >= target) && current < as.Max:
+	case load >= target && current < as.Max:
 		if now.Sub(entry.lastScaleUp) < scaleUpCooldown {
 			return nil
 		}
@@ -986,7 +916,7 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 		entry.belowThresholdSince = time.Time{}
 		w.h.scaleHistory.set(svc.Name, entry)
 
-	case avgCPU < target*0.5 && avgMem < target*0.5 && current > as.Min:
+	case load < target*0.5 && current > as.Min:
 		if entry.belowThresholdSince.IsZero() {
 			entry.belowThresholdSince = now
 			w.h.scaleHistory.set(svc.Name, entry)
@@ -1003,7 +933,7 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 		w.h.scaleHistory.set(svc.Name, entry)
 
 	default:
-		if !entry.belowThresholdSince.IsZero() && avgCPU >= target*0.5 {
+		if !entry.belowThresholdSince.IsZero() && load >= target*0.5 {
 			entry.belowThresholdSince = time.Time{}
 			w.h.scaleHistory.set(svc.Name, entry)
 		}
@@ -1042,71 +972,4 @@ func (w *AutoscaleWorker) scaleDown(ctx context.Context, containers []runtime.Co
 	w.h.log.Info("jobs", fmt.Sprintf("autoscale DOWN: %s %d→%d (removing %s)", serviceName, current, current-1, toRemove.Name))
 	_ = w.h.rt.StopContainer(ctx, toRemove.ID, runtime.StopOptions{})
 	return w.h.rt.DeleteContainer(ctx, toRemove.ID, true)
-}
-
-func (w *AutoscaleWorker) processWorkerAutoscale(
-	ctx context.Context,
-	svc *models.Service,
-	resolved *manifest.ResolvedManifest,
-	as manifest.ResolvedAutoscaling,
-	now time.Time,
-	entry scaleEntry,
-) error {
-	workerContainers, err := w.h.agentClient.ListContainers(ctx, svc.WorkerID)
-	if err != nil {
-		return fmt.Errorf("list worker containers: %w", err)
-	}
-	var current int32
-	for _, ct := range workerContainers {
-		if ct.Labels["tidefly.service"] == svc.Name {
-			current++
-		}
-	}
-	if current == 0 {
-		return nil
-	}
-	metrics, err := w.h.agentClient.CollectMetrics(ctx, svc.WorkerID)
-	if err != nil {
-		return fmt.Errorf("collect worker metrics: %w", err)
-	}
-	avgCPU := metrics.CpuPercent
-	avgMem := metrics.MemUsedMb / metrics.MemTotalMb * 100
-	target := float64(as.Target)
-	deployCmd := manifest.ToCmdDeploy(svc, resolved, 0)
-
-	switch {
-	case (avgCPU >= target || avgMem >= target) && current < int32(as.Max):
-		if now.Sub(entry.lastScaleUp) < scaleUpCooldown {
-			return nil
-		}
-		w.h.log.Info("jobs", fmt.Sprintf("worker autoscale UP: %s %d→%d", svc.Name, current, current+1))
-		res, err := w.h.agentClient.SendAutoscale(ctx, svc.WorkerID, svc.Name, current, current+1, deployCmd)
-		if err != nil {
-			return err
-		}
-		if res != nil && len(res.AssignedPorts) > 0 && res.AssignedPorts[0] > 0 {
-			w.h.db.Model(svc).Update("assigned_port", res.AssignedPorts[0])
-		}
-		entry.lastScaleUp = now
-		entry.belowThresholdSince = time.Time{}
-		w.h.scaleHistory.set(svc.Name, entry)
-
-	case avgCPU < target*0.5 && avgMem < target*0.5 && current > int32(as.Min):
-		if entry.belowThresholdSince.IsZero() {
-			entry.belowThresholdSince = now
-			w.h.scaleHistory.set(svc.Name, entry)
-			return nil
-		}
-		if now.Sub(entry.belowThresholdSince) < scaleDownCooldown {
-			return nil
-		}
-		w.h.log.Info("jobs", fmt.Sprintf("worker autoscale DOWN: %s %d→%d", svc.Name, current, current-1))
-		if _, err := w.h.agentClient.SendAutoscale(ctx, svc.WorkerID, svc.Name, current, current-1, deployCmd); err != nil {
-			return err
-		}
-		entry.lastScaleDown = now
-		entry.belowThresholdSince = time.Time{}
-		w.h.scaleHistory.set(svc.Name, entry)
-	}
-	return nil
 }
