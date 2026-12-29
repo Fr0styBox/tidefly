@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
@@ -16,8 +18,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
 	applogger "github.com/codifystudios/tidefly/internal/plane/platform/logger"
-	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 )
 
 const (
@@ -36,7 +37,6 @@ const (
 	ActionScaleUp   Action = "scale_up"
 	ActionScaleDown Action = "scale_down"
 	ActionUpdate    Action = "update"
-	ActionRedeploy  Action = "redeploy"
 )
 
 type Delta struct {
@@ -54,6 +54,7 @@ type Reconciler struct {
 	nodes   *nodes.Nodes
 	ingress ingress.Adapter
 	notif   *notification.Service
+	locks   *rollout.Locks
 	log     *applogger.Logger
 	// Workers whose last round is still running.
 	busy sync.Map
@@ -65,8 +66,9 @@ func New(
 	ing ingress.Adapter,
 	notif *notification.Service,
 	log *applogger.Logger,
+	locks *rollout.Locks,
 ) *Reconciler {
-	return &Reconciler{db: db, nodes: n, ingress: ing, notif: notif, log: log}
+	return &Reconciler{db: db, nodes: n, ingress: ing, notif: notif, log: log, locks: locks}
 }
 
 // Run starts the reconcile loop — blocks until ctx canceled.
@@ -132,100 +134,131 @@ func (r *Reconciler) reconcileNode(ctx context.Context, workerID string, service
 		r.log.Info("reconciler", fmt.Sprintf("skipping %d service(s): %v", len(services), err))
 		return
 	}
-	listedAt := time.Now()
+	for _, svc := range services {
+		r.converge(ctx, rt, svc.ID)
+	}
+}
+
+// converge brings one service to what its manifest says. A service someone else
+// works on waits for the next round.
+func (r *Reconciler) converge(ctx context.Context, rt runtime.Runtime, serviceID uuid.UUID) {
+	unlock, ok := r.locks.TryLock(serviceID.String())
+	if !ok {
+		return
+	}
+	// A background update takes the lock with it.
+	defer func() {
+		if unlock != nil {
+			unlock()
+		}
+	}()
+
 	// A failed list must not look like a server without containers.
 	containers, err := rt.ListContainers(ctx, true)
 	if err != nil {
 		r.log.Error("reconciler", "list containers failed", err)
 		return
 	}
-	byService := indexByService(containers)
-
-	for _, svc := range services {
-		// Read again, after the list: a deploy that started since then has its
-		// containers in it, which are none of our business.
-		var fresh models.Service
-		if err := r.db.WithContext(ctx).First(&fresh, "id = ?", svc.ID).Error; err != nil {
-			continue
+	// Read after the list: a stop is recorded before it happens, so a container
+	// listed as stopped on purpose shows here.
+	var svc models.Service
+	if err := r.db.WithContext(ctx).First(&svc, "id = ?", serviceID).Error; err != nil {
+		return
+	}
+	if svc.Status == models.ServiceStatusDeploying || svc.Status == models.ServiceStatusStopped {
+		return
+	}
+	// A restart may have changed the ports.
+	if err := manifest.SavePorts(ctx, r.db, &svc, containers); err != nil {
+		r.log.Error("reconciler", "save ports", err)
+	}
+	current, stale := manifest.Slots(&svc, indexByService(containers)[svc.Name])
+	for _, c := range stale {
+		r.log.Info("reconciler", fmt.Sprintf("removing %q, its slot does not serve %q", c.Name, svc.Name))
+		if err := rollout.Retire(ctx, r.db, rt, &svc, c.ID); err != nil {
+			r.log.Error("reconciler", fmt.Sprintf("remove %q", c.Name), err)
 		}
-		// A deploy that saved ports or ran since the list knows better than it.
-		if fresh.UpdatedAt.After(listedAt) || !slices.Equal(fresh.WorkerPorts, svc.WorkerPorts) {
-			continue
-		}
-		*svc = fresh
-		if svc.Status == models.ServiceStatusDeploying || svc.Status == models.ServiceStatusStopped {
-			continue
-		}
-		// A restart may have changed the ports.
-		if err := manifest.SavePorts(ctx, r.db, svc, containers); err != nil {
-			r.log.Error("reconciler", "save ports", err)
-		}
-		current, stale := manifest.Slots(svc, byService[svc.Name])
-		for _, c := range stale {
-			r.log.Info("reconciler", fmt.Sprintf("removing %q, its slot does not serve %q", c.Name, svc.Name))
-			_ = rt.StopContainer(ctx, c.ID, runtime.StopOptions{})
-			if err := rt.DeleteContainer(ctx, c.ID, true); err != nil {
-				r.log.Error("reconciler", fmt.Sprintf("remove %q", c.Name), err)
-			}
-		}
-		byService[svc.Name] = current
-		r.reconcileOne(ctx, rt, svc, byService)
+	}
+	if later := r.reconcileOne(ctx, rt, &svc, current); later != nil {
+		release := unlock
+		unlock = nil
+		go func() {
+			defer release()
+			later()
+		}()
 	}
 }
 
-func (r *Reconciler) reconcileOne(ctx context.Context, rt runtime.Runtime, svc *models.Service, byService map[string][]runtime.Container) {
-	if svc.ManifestJSON == "" {
-		return
-	}
-	var raw manifest.ServiceManifest
-	if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("unmarshal manifest for %q", svc.Name), err)
-		return
-	}
-	resolved, err := manifest.Resolve(&raw)
+// reconcileOne acts on the difference between a service and its containers. What
+// takes long comes back to be run beside the round.
+func (r *Reconciler) reconcileOne(
+	ctx context.Context, rt runtime.Runtime, svc *models.Service, actual []runtime.Container,
+) (later func()) {
+	resolved, err := resolve(svc)
 	if err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("resolve manifest for %q", svc.Name), err)
-		return
+		r.log.Error("reconciler", fmt.Sprintf("manifest of %q", svc.Name), err)
 	}
-
-	actual := byService[svc.Name]
+	if resolved == nil {
+		return nil
+	}
 	delta := r.diff(svc, resolved, actual)
 	if delta.Action == ActionNoop {
-		return
+		return nil
 	}
 	if r.leftDown(ctx, rt, svc, delta, manifest.Up(actual, svc.Name), actual) {
-		return
+		return nil
 	}
 	if len(actual) == 0 && r.heldBack(ctx, rt, svc, resolved.DependsOn) {
-		return
+		return nil
 	}
 
 	r.log.Info("reconciler", fmt.Sprintf("service=%q action=%s reason=%s", svc.Name, delta.Action, delta.Reason))
 
 	switch delta.Action {
 	case ActionHeal:
-		r.heal(ctx, rt, svc, resolved)
+		if err := r.heal(ctx, rt, svc, resolved); err != nil {
+			r.log.Error("reconciler", fmt.Sprintf("heal %q", svc.Name), err)
+		}
 	case ActionScaleUp:
-		r.scaleUp(ctx, rt, svc, resolved, len(actual))
+		if err := rollout.AddReplica(ctx, r.db, rt, svc, resolved); err != nil {
+			r.log.Error("reconciler", fmt.Sprintf("scale up of %q", svc.Name), err)
+		}
 	case ActionScaleDown:
-		r.scaleDown(ctx, rt, svc, actual, len(actual))
+		if err := rollout.RemoveReplica(ctx, r.db, rt, svc, actual); err != nil {
+			r.log.Error("reconciler", fmt.Sprintf("scale down of %q", svc.Name), err)
+		}
 	case ActionUpdate:
 		if resolved.Scaling.Strategy != "blue-green" {
 			r.update(ctx, rt, svc, resolved)
-			return
+			return nil
 		}
-		// Waiting for the new slot must not hold up the other services; the
-		// deploying status keeps the next tick away from this one.
+		// Waiting for the new slot must not hold up the other services.
 		r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
-		go r.update(ctx, rt, svc, resolved)
-		return
-	case ActionRedeploy:
-		r.redeploy(ctx, rt, svc, resolved)
+		return func() { r.update(ctx, rt, svc, resolved) }
 	}
-	// A route on a worker leads to ports, not to names.
-	if err := manifest.RefreshPorts(ctx, r.db, rt, svc); err != nil {
-		r.log.Error("reconciler", "save ports", err)
+	return nil
+}
+
+// serving returns the containers of the slot that serves the service.
+func (r *Reconciler) serving(ctx context.Context, rt runtime.Runtime, svc *models.Service) ([]runtime.Container, error) {
+	containers, err := rt.ListContainers(ctx, true)
+	if err != nil {
+		return nil, fmt.Errorf("list containers: %w", err)
 	}
+	current, _ := manifest.Slots(svc, indexByService(containers)[svc.Name])
+	return current, nil
+}
+
+// resolve returns nil for a service without manifest.
+func resolve(svc *models.Service) (*manifest.ResolvedManifest, error) {
+	if svc.ManifestJSON == "" {
+		return nil, nil
+	}
+	var raw manifest.ServiceManifest
+	if err := json.Unmarshal([]byte(svc.ManifestJSON), &raw); err != nil {
+		return nil, err
+	}
+	return manifest.Resolve(&raw)
 }
 
 func (r *Reconciler) diff(svc *models.Service, resolved *manifest.ResolvedManifest, actual []runtime.Container) Delta {
@@ -272,80 +305,37 @@ func (r *Reconciler) diff(svc *models.Service, resolved *manifest.ResolvedManife
 	return Delta{Action: ActionNoop, ServiceID: base.ServiceID, ServiceName: base.ServiceName}
 }
 
-func (r *Reconciler) heal(ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest) {
+// heal replaces the containers of a service of which none is left.
+func (r *Reconciler) heal(ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest) error {
 	time.Sleep(healDelay)
 
-	containers, _ := rt.ListContainers(ctx, true)
-	for _, ct := range containers {
-		if ct.Labels["tidefly.service"] == svc.Name && !runtime.NeedsRestart(ct.Status) {
-			r.log.Info("reconciler", fmt.Sprintf("heal: %q already recovered", svc.Name))
-			r.db.Model(svc).Update("status", models.ServiceStatusRunning)
-			return
-		}
-	}
-
-	network, err := manifest.Network(ctx, r.db, rt, svc.ProjectID)
+	// The restart policy of the runtime may have been quicker.
+	current, err := r.serving(ctx, rt, svc)
 	if err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("heal: network of %q", svc.Name), err)
-		return
+		return err
 	}
-	if err := manifest.Free(ctx, r.db, rt, svc, svc.Name); err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("heal: name of %q", svc.Name), err)
-		return
+	// Someone may have stopped it meanwhile.
+	var now models.Service
+	if err := r.db.WithContext(ctx).First(&now, "id = ?", svc.ID).Error; err != nil {
+		return err
 	}
-	r.removeContainers(ctx, rt, svc.ID)
-
-	spec := manifest.Container(svc, resolved, svc.Name, network, rt.Type() == runtime.RuntimePodman)
-
-	if err := rt.CreateContainer(ctx, spec); err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("heal: create failed for %q", svc.Name), err)
+	switch now.Status {
+	case models.ServiceStatusStopped, models.ServiceStatusDeploying, models.ServiceStatusRestarting:
+		return nil
+	}
+	if manifest.Up(current, svc.Name) > 0 {
+		r.log.Info("reconciler", fmt.Sprintf("heal: %q already recovered", svc.Name))
+		return r.db.Model(svc).Update("status", models.ServiceStatusRunning).Error
+	}
+	if err := rollout.Recreate(ctx, r.db, rt, svc, resolved); err != nil {
 		r.db.Model(svc).Updates(map[string]any{"status": models.ServiceStatusFailed, colLastError: err.Error()})
 		r.notify(ctx, svc.Name, models.SeverityError, fmt.Sprintf("self-heal FAILED for %q: %s — manual intervention required", svc.Name, err.Error()))
-		return
+		return err
 	}
-
 	r.db.Model(svc).Updates(map[string]any{"status": models.ServiceStatusRunning, colLastError: ""})
 	r.log.Info("reconciler", fmt.Sprintf("heal: %q recovered", svc.Name))
 	r.notify(ctx, svc.Name, models.SeverityInfo, fmt.Sprintf("service %q recovered automatically", svc.Name))
-}
-
-func (r *Reconciler) scaleUp(ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest, current int) {
-	network, err := manifest.Network(ctx, r.db, rt, svc.ProjectID)
-	if err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("scale up: network of %q", svc.Name), err)
-		return
-	}
-	newName, err := manifest.NextReplica(ctx, r.db, rt, svc)
-	if err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("scale up: name for %q", svc.Name), err)
-		return
-	}
-	spec := manifest.Container(svc, resolved, newName, network, rt.Type() == runtime.RuntimePodman)
-
-	r.log.Info("reconciler", fmt.Sprintf("scale up: %s %d→%d", svc.Name, current, current+1))
-	if err := rt.CreateContainer(ctx, spec); err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("scale up failed for %q", svc.Name), err)
-	}
-}
-
-func (r *Reconciler) scaleDown(ctx context.Context, rt runtime.Runtime, svc *models.Service, containers []runtime.Container, current int) {
-	var toRemove *runtime.Container
-	for i := range containers {
-		ct := &containers[i]
-		if toRemove == nil || ct.Name > toRemove.Name {
-			toRemove = ct
-		}
-	}
-	if toRemove == nil {
-		return
-	}
-	r.log.Info("reconciler", fmt.Sprintf("scale down: removing %s (%d→%d)", toRemove.Name, current, current-1))
-	if err := manifest.Reroute(ctx, r.db, rt, svc, func(c runtime.Container) bool { return c.ID != toRemove.ID }); err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("scale down of %q", svc.Name), err)
-		return
-	}
-	_ = rt.StopContainer(ctx, toRemove.ID, runtime.StopOptions{})
-	_ = rt.DeleteContainer(ctx, toRemove.ID, true)
+	return nil
 }
 
 func (r *Reconciler) update(ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest) {
@@ -360,7 +350,7 @@ func (r *Reconciler) update(ctx context.Context, rt runtime.Runtime, svc *models
 	switch {
 	case err != nil:
 	case resolved.Scaling.Strategy == "blue-green":
-		err = r.blueGreen(ctx, rt, svc, resolved)
+		err = rollout.BlueGreen(ctx, r.db, rt, r.ingress, svc, resolved)
 	default:
 		err = r.rolling(ctx, rt, svc, resolved)
 	}
@@ -384,43 +374,6 @@ func (r *Reconciler) update(ctx context.Context, rt runtime.Runtime, svc *models
 		colLastError:       "",
 	})
 	r.notify(ctx, svc.Name, models.SeverityInfo, fmt.Sprintf("service %q updated to latest image", svc.Name))
-}
-
-func (r *Reconciler) redeploy(ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest) {
-	r.log.Info("reconciler", fmt.Sprintf("redeploy: %q (config drift)", svc.Name))
-	network, err := manifest.Network(ctx, r.db, rt, svc.ProjectID)
-	if err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("redeploy: network of %q", svc.Name), err)
-		return
-	}
-	if err := manifest.Free(ctx, r.db, rt, svc, svc.Name); err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("redeploy: name of %q", svc.Name), err)
-		return
-	}
-	r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
-	r.removeContainers(ctx, rt, svc.ID)
-
-	spec := manifest.Container(svc, resolved, svc.Name, network, rt.Type() == runtime.RuntimePodman)
-
-	if err := rt.CreateContainer(ctx, spec); err != nil {
-		r.log.Error("reconciler", fmt.Sprintf("redeploy failed for %q", svc.Name), err)
-		r.db.Model(svc).Updates(map[string]any{"status": models.ServiceStatusFailed, colLastError: err.Error()})
-		return
-	}
-	r.db.Model(svc).Updates(map[string]any{"status": models.ServiceStatusRunning, colLastError: ""})
-}
-
-func (r *Reconciler) removeContainers(ctx context.Context, rt runtime.Runtime, serviceID uuid.UUID) {
-	containers, err := rt.ListContainers(ctx, true)
-	if err != nil {
-		return
-	}
-	for _, ct := range containers {
-		if ct.Labels["tidefly.service-id"] == serviceID.String() {
-			_ = rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
-			_ = rt.DeleteContainer(ctx, ct.ID, true)
-		}
-	}
 }
 
 func (r *Reconciler) notify(ctx context.Context, serviceName string, severity models.NotificationSeverity, msg string) {

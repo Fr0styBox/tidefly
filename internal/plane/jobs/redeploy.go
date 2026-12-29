@@ -27,7 +27,7 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 	if p.ImageOverride != "" && job.Attempt > 1 {
 		return river.JobCancel(errStale)
 	}
-	defer w.h.lock(p.ServiceID)()
+	defer w.h.locks.Lock(p.ServiceID)()
 
 	svc, err := w.h.service(p.ServiceID)
 	if err != nil {
@@ -75,7 +75,7 @@ func (w *RedeployWorker) Work(ctx context.Context, job *river.Job[RedeployArgs])
 		}
 	}
 
-	if err := w.h.rollout(ctx, &svc, resolved); err != nil {
+	if err := w.h.rollOut(ctx, &svc, resolved); err != nil {
 		w.h.markFailed(&svc, err)
 		return cancelRefusal(err)
 	}

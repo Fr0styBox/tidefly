@@ -8,6 +8,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/reconciler"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -130,8 +131,9 @@ func ProvideReconciler(
 	ing ingress.Adapter,
 	notifSvc *notification.Service,
 	log *applogger.Logger,
+	locks *rollout.Locks,
 ) *reconciler.Reconciler {
-	return reconciler.New(db, n, ing, notifSvc, log)
+	return reconciler.New(db, n, ing, notifSvc, log, locks)
 }
 
 func ProvideScheduler(db *gorm.DB) *scheduler.Scheduler {
@@ -150,6 +152,7 @@ func ProvideJobServer(
 	ingressAdapter ingress.Adapter,
 	sched *scheduler.Scheduler,
 	rec *reconciler.Reconciler,
+	locks *rollout.Locks,
 	bus *eventbus.Bus,
 	gitSvc *git.Service,
 ) (*jobs.Server, error) {
@@ -173,7 +176,7 @@ func ProvideJobServer(
 		return nil, fmt.Errorf("reserve domains: %w", err)
 	}
 
-	srv, err := jobs.NewServer(pool, cfg.Jobs, n, db, log, notifSvc, notifier, metricsReg, ingressAdapter, sched, rec, bus, gitSvc)
+	srv, err := jobs.NewServer(pool, cfg.Jobs, n, db, log, notifSvc, notifier, metricsReg, ingressAdapter, sched, rec, locks, bus, gitSvc)
 	if err != nil {
 		return nil, err
 	}

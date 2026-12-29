@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/riverqueue/river"
 
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 )
 
 type DeleteWorker struct {
@@ -17,7 +19,12 @@ type DeleteWorker struct {
 	h *ServiceWorkers
 }
 
+// Timeout leaves room to wait for a deploy of the service to end.
+func (w *DeleteWorker) Timeout(*river.Job[DeleteArgs]) time.Duration { return buildTimeout }
+
 func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) error {
+	defer w.h.locks.Lock(job.Args.ServiceID)()
+
 	svc, err := w.h.service(job.Args.ServiceID)
 	if err != nil {
 		return err
@@ -31,7 +38,7 @@ func (w *DeleteWorker) Work(ctx context.Context, job *river.Job[DeleteArgs]) err
 	if err != nil {
 		return err
 	}
-	if err := w.h.removeContainers(ctx, rt, &svc); err != nil {
+	if err := rollout.Remove(ctx, w.h.db, rt, &svc); err != nil {
 		return err
 	}
 	w.h.removeStackNetwork(ctx, rt, &svc)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/riverqueue/river"
+	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/converter"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
@@ -179,6 +180,20 @@ func (w *DeployWorker) deploy(
 		return err
 	}
 
+	// A delete waits for this, or was here first.
+	defer w.h.locks.Lock(svc.ID.String())()
+	var fresh models.Service
+	err = w.h.db.WithContext(ctx).First(&fresh, "id = ?", svc.ID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// On a retry the reconciler may have started it already.
+	if fresh.Status == models.ServiceStatusRunning {
+		return nil
+	}
 	isPodman := rt.Type() == runtime.RuntimePodman
 	spec := manifest.Container(svc, resolved, svc.Name, primaryNet, isPodman)
 

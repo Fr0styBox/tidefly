@@ -32,7 +32,7 @@ func (w *UpdateWorker) Work(ctx context.Context, job *river.Job[UpdateArgs]) err
 		return river.JobCancel(errStale)
 	}
 	p := job.Args
-	defer w.h.lock(p.ServiceID)()
+	defer w.h.locks.Lock(p.ServiceID)()
 
 	svc, err := w.h.service(p.ServiceID)
 	if err != nil {
@@ -136,7 +136,7 @@ func (w *UpdateWorker) apply(ctx context.Context, svc *models.Service, raw *mani
 	if err := w.h.db.Model(svc).Update("status", models.ServiceStatusDeploying).Error; err != nil {
 		return fmt.Errorf("mark deploying: %w", err)
 	}
-	return w.h.rollout(ctx, svc, resolved)
+	return w.h.rollOut(ctx, svc, resolved)
 }
 
 // save records the change. Status and error stay unless something was rolled out.

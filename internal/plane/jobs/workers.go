@@ -2,25 +2,25 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sync"
 
 	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/converter"
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
+	"github.com/codifystudios/tidefly/internal/plane/reconciler"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
 )
 
 type ServiceWorkers struct {
-	locks sync.Map // service ID to *sync.Mutex
+	locks      *rollout.Locks
+	reconciler *reconciler.Reconciler
 
 	db           *gorm.DB
 	nodes        *nodes.Nodes
@@ -95,22 +95,6 @@ func (h *ServiceWorkers) runtimeOf(ctx context.Context, svc *models.Service) (ru
 	return h.nodes.Runtime(ctx, svc.WorkerID)
 }
 
-// removeContainers removes the containers of one service. Names are chosen by
-// users, so only the ID label identifies them.
-func (h *ServiceWorkers) removeContainers(ctx context.Context, rt runtime.Runtime, svc *models.Service) error {
-	containers, err := rt.ListContainers(ctx, true)
-	if err != nil {
-		return fmt.Errorf("list containers: %w", err)
-	}
-	var failed []error
-	for _, ct := range containers {
-		if ct.Labels["tidefly.service-id"] == svc.ID.String() {
-			_ = rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
-			failed = append(failed, rt.DeleteContainer(ctx, ct.ID, true))
-		}
-	}
-	return errors.Join(append(failed, manifest.RefreshPorts(ctx, h.db, rt, svc))...)
-}
 func (h *ServiceWorkers) buildImage(ctx context.Context, rt runtime.Runtime, result *converter.Result) error {
 	switch {
 	case result.BuildContext != nil:

@@ -20,6 +20,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/platform/logger"
 	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
 	"github.com/codifystudios/tidefly/internal/plane/reconciler"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
 )
 
@@ -51,6 +52,7 @@ func NewServer(
 	ingressAdapter ingress.Adapter,
 	sched *scheduler.Scheduler,
 	rec *reconciler.Reconciler,
+	locks *rollout.Locks,
 	bus *eventbus.Bus,
 	secrets SecretResolver,
 ) (*Server, error) {
@@ -58,6 +60,7 @@ func NewServer(
 
 	svc := newServiceWorkers(db, n, ingressAdapter, log, notifSvc, notifier, sched, bus)
 	svc.secrets = secrets
+	svc.locks, svc.reconciler = locks, rec
 	sys := newSystemWorkers(db, n.Local(), log, cfg, notifSvc, notifier, metricsReg, bus)
 
 	river.AddWorker(workers, &DeployWorker{h: svc})

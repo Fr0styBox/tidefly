@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -14,20 +13,12 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 )
-
-// lock keeps the jobs that write the manifest of one service apart. The service
-// has to be read after it.
-func (h *ServiceWorkers) lock(serviceID string) (unlock func()) {
-	m, _ := h.locks.LoadOrStore(serviceID, &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
-}
 
 // rollout replaces the containers of a service with what resolved describes,
 // by the strategy of the service.
-func (h *ServiceWorkers) rollout(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) error {
+func (h *ServiceWorkers) rollOut(ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest) error {
 	rt, err := h.runtimeOf(ctx, svc)
 	if err != nil {
 		return err
@@ -46,28 +37,10 @@ func (h *ServiceWorkers) rollout(ctx context.Context, svc *models.Service, resol
 		}
 	}
 
-	network, err := manifest.Network(ctx, h.db, rt, svc.ProjectID)
-	if err != nil {
-		return err
-	}
 	if resolved.Scaling.Strategy == "blue-green" {
-		return deployBlueGreen(ctx, h, rt, svc, resolved)
+		return rollout.BlueGreen(ctx, h.db, rt, h.ingress, svc, resolved)
 	}
-	if err := manifest.Free(ctx, h.db, rt, svc, svc.Name); err != nil {
-		return err
-	}
-	spec := manifest.Container(svc, resolved, svc.Name, network, rt.Type() == runtime.RuntimePodman)
-	// Fetched first: a bad image leaves the running container alone.
-	if err := rt.PullImage(ctx, spec.Image); err != nil {
-		return err
-	}
-	if err := h.removeContainers(ctx, rt, svc); err != nil {
-		return err
-	}
-	if err := rt.CreateContainer(ctx, spec); err != nil {
-		return fmt.Errorf("create container: %w", err)
-	}
-	return manifest.RefreshPorts(ctx, h.db, rt, svc)
+	return rollout.Recreate(ctx, h.db, rt, svc, resolved)
 }
 
 func (h *ServiceWorkers) rebuild(

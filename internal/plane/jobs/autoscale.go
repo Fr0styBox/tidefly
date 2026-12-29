@@ -15,6 +15,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/codifystudios/tidefly/internal/plane/nodes"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 )
 
 // Load returns the usage that the metric of an autoscaled service stands for.
@@ -116,18 +117,10 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 	if err != nil {
 		return err
 	}
-	containers, err := rt.ListContainers(ctx, false)
+	svcContainers, err := currentContainers(ctx, rt, svc)
 	if err != nil {
 		return err
 	}
-	var svcContainers []runtime.Container
-	for _, ct := range containers {
-		if ct.Labels["tidefly.service"] == svc.Name {
-			svcContainers = append(svcContainers, ct)
-		}
-	}
-	// A slot on its way in or out is not scaled.
-	svcContainers, _ = manifest.Slots(svc, svcContainers)
 	if len(svcContainers) == 0 {
 		return nil
 	}
@@ -153,6 +146,15 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 	}
 	target := float64(as.Target)
 	current := len(svcContainers)
+	// Someone else is at work: the next round measures again.
+	unlock, ok := w.h.locks.TryLock(svc.ID.String())
+	if !ok {
+		return nil
+	}
+	defer unlock()
+	if svcContainers, err = currentContainers(ctx, rt, svc); err != nil || len(svcContainers) != current {
+		return err
+	}
 	// Measuring took a while.
 	if same, err := Unchanged(ctx, w.h.db, svc); err != nil || !same {
 		return err
@@ -163,7 +165,8 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 		if now.Sub(entry.lastScaleUp) < scaleUpCooldown {
 			return nil
 		}
-		if err := w.scaleUp(ctx, rt, svc, resolved, current); err != nil {
+		w.h.log.Info("jobs", fmt.Sprintf("autoscale UP: %s %d→%d", svc.Name, current, current+1))
+		if err := rollout.AddReplica(ctx, w.h.db, rt, svc, resolved); err != nil {
 			return err
 		}
 		entry.lastScaleUp = now
@@ -179,7 +182,8 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 		if now.Sub(entry.belowThresholdSince) < scaleDownCooldown {
 			return nil
 		}
-		if err := w.scaleDown(ctx, rt, svc, svcContainers, current); err != nil {
+		w.h.log.Info("jobs", fmt.Sprintf("autoscale DOWN: %s %d→%d", svc.Name, current, current-1))
+		if err := rollout.RemoveReplica(ctx, w.h.db, rt, svc, svcContainers); err != nil {
 			return err
 		}
 		entry.lastScaleDown = now
@@ -195,45 +199,44 @@ func (w *AutoscaleWorker) processAutoscale(ctx context.Context, svc *models.Serv
 	return nil
 }
 
-func (w *AutoscaleWorker) scaleUp(
-	ctx context.Context, rt runtime.Runtime, svc *models.Service, resolved *manifest.ResolvedManifest, current int,
-) error {
-	network, err := manifest.Network(ctx, w.h.db, rt, svc.ProjectID)
+// currentContainers returns the running containers of the serving slot: one on
+// its way in or out is not scaled.
+func currentContainers(ctx context.Context, rt runtime.Runtime, svc *models.Service) ([]runtime.Container, error) {
+	containers, err := rt.ListContainers(ctx, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	name, err := manifest.NextReplica(ctx, w.h.db, rt, svc)
-	if err != nil {
-		return err
+	var own []runtime.Container
+	for _, ct := range containers {
+		if ct.Labels["tidefly.service"] == svc.Name {
+			own = append(own, ct)
+		}
 	}
-	spec := manifest.Container(svc, resolved, name, network, rt.Type() == runtime.RuntimePodman)
-	w.h.log.Info("jobs", fmt.Sprintf("autoscale UP: %s %d→%d", svc.Name, current, current+1))
-	if err := rt.CreateContainer(ctx, spec); err != nil {
-		return err
-	}
-	return manifest.RefreshPorts(ctx, w.h.db, rt, svc)
+	own, _ = manifest.Slots(svc, own)
+	return own, nil
 }
 
-func (w *AutoscaleWorker) scaleDown(
-	ctx context.Context, rt runtime.Runtime, svc *models.Service, containers []runtime.Container, current int,
-) error {
-	var toRemove *runtime.Container
-	for i := range containers {
-		ct := &containers[i]
-		if ct.Name == svc.Name {
-			continue
-		}
-		if toRemove == nil || ct.Name > toRemove.Name {
-			toRemove = ct
-		}
+type containerMetrics struct {
+	cpuPercent float64
+	memPercent float64
+}
+
+// A read that hangs would hold up the autoscaling of all services.
+func readContainerStats(ctx context.Context, rt runtime.Runtime, id string) (*containerMetrics, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	stats, err := rt.ContainerStats(ctx, id)
+	if err != nil {
+		return nil, err
 	}
-	if toRemove == nil {
-		return nil
+	cpu := stats.CPUPercent
+	// With a limit, full load is the limit and not one core.
+	limits, err := rt.GetResources(ctx, id)
+	if err != nil {
+		return nil, err
 	}
-	w.h.log.Info("jobs", fmt.Sprintf("autoscale DOWN: %s %d→%d (removing %s)", svc.Name, current, current-1, toRemove.Name))
-	if err := manifest.Reroute(ctx, w.h.db, rt, svc, func(c runtime.Container) bool { return c.ID != toRemove.ID }); err != nil {
-		return err
+	if limits.CPUCores > 0 {
+		cpu /= limits.CPUCores
 	}
-	_ = rt.StopContainer(ctx, toRemove.ID, runtime.StopOptions{})
-	return rt.DeleteContainer(ctx, toRemove.ID, true)
+	return &containerMetrics{cpuPercent: cpu, memPercent: stats.MemPercent}, nil
 }

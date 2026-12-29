@@ -20,6 +20,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/network"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
 	"github.com/codifystudios/tidefly/internal/plane/project"
+	"github.com/codifystudios/tidefly/internal/plane/rollout"
 	"github.com/codifystudios/tidefly/internal/plane/setup"
 	"github.com/codifystudios/tidefly/internal/plane/system"
 	"github.com/codifystudios/tidefly/internal/plane/template"
@@ -37,7 +38,7 @@ func Module() fx.Option {
 		)),
 		fx.Module("runtime", fx.Provide(ProvideRuntime, ProvideTraefikProvider, ProvideTraefikIngress)),
 		fx.Module("jobs", fx.Provide(
-			ProvideJobServer, ProvideRiverClient, ProvideScheduler, ProvideReconciler, ProvideNodes,
+			ProvideJobServer, ProvideRiverClient, ProvideScheduler, ProvideReconciler, ProvideNodes, rollout.NewLocks,
 		)),
 		Features(),
 		fx.Provide(NewApp),

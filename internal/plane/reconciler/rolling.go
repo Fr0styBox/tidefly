@@ -68,6 +68,7 @@ func (r *Reconciler) rolling(ctx context.Context, rt runtime.Runtime, svc *model
 		if err := manifest.Reroute(ctx, r.db, rt, svc, func(c runtime.Container) bool { return c.ID != old.ID }); err != nil {
 			return fmt.Errorf("rolling: %w", err)
 		}
+		// The new replica serves: an old one that stays does not fail the update.
 		_ = rt.StopContainer(ctx, old.ID, runtime.StopOptions{})
 		_ = rt.DeleteContainer(ctx, old.ID, true)
 	}
