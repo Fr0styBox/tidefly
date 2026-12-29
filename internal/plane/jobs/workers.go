@@ -1,0 +1,163 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"gorm.io/gorm"
+
+	"github.com/codifystudios/tidefly/internal/plane/converter"
+	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/manifest"
+	"github.com/codifystudios/tidefly/internal/plane/models"
+	"github.com/codifystudios/tidefly/internal/plane/nodes"
+	"github.com/codifystudios/tidefly/internal/plane/notification"
+	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
+	"github.com/codifystudios/tidefly/internal/plane/scheduler"
+)
+
+type ServiceWorkers struct {
+	locks sync.Map // service ID to *sync.Mutex
+
+	db           *gorm.DB
+	nodes        *nodes.Nodes
+	ingress      ingress.Adapter
+	log          serviceLogger
+	scheduler    *scheduler.Scheduler
+	notifSvc     *notification.Service
+	notifier     *notification.Notifier
+	scaleHistory *scaleTracker
+	bus          *eventbus.Bus
+	secrets      SecretResolver
+}
+
+type serviceLogger interface {
+	Info(string, string, ...any)
+	Warn(string, string, ...any)
+	Warnw(string, string, ...any)
+	Error(string, string, error, ...any)
+	ContainerEvent(string, string, string, string, string)
+}
+
+func newServiceWorkers(
+	db *gorm.DB,
+	n *nodes.Nodes,
+	ing ingress.Adapter,
+	log serviceLogger,
+	notifSvc *notification.Service,
+	notifier *notification.Notifier,
+	sched *scheduler.Scheduler,
+	bus *eventbus.Bus,
+) *ServiceWorkers {
+	return &ServiceWorkers{
+		db:           db,
+		nodes:        n,
+		ingress:      ing,
+		log:          log,
+		scheduler:    sched,
+		notifSvc:     notifSvc,
+		notifier:     notifier,
+		scaleHistory: &scaleTracker{m: make(map[string]scaleEntry)},
+		bus:          bus,
+	}
+}
+
+// colLastError is the column that holds why a job failed.
+const (
+	colLastError = "last_error"
+	colManifest  = "manifest_json"
+	colPublicURL = "public_url"
+)
+
+func (h *ServiceWorkers) markFailed(svc *models.Service, err error) {
+	h.db.Model(svc).Updates(map[string]any{
+		"status":     models.ServiceStatusFailed,
+		colLastError: err.Error(),
+	})
+	if h.bus != nil {
+		h.bus.Publish(eventbus.Event{
+			Type:  eventbus.EventDeployFailed,
+			Topic: eventbus.TopicDeploy,
+			Payload: eventbus.DeployFailedPayload{
+				DeployID:  svc.ID.String(),
+				ServiceID: svc.ID.String(),
+				Error:     err.Error(),
+			},
+		})
+	}
+}
+
+// runtimeOf is the runtime of the server the service runs on.
+func (h *ServiceWorkers) runtimeOf(ctx context.Context, svc *models.Service) (runtime.Runtime, error) {
+	return h.nodes.Runtime(ctx, svc.WorkerID)
+}
+
+// removeContainers removes the containers of one service. Names are chosen by
+// users, so only the ID label identifies them.
+func (h *ServiceWorkers) removeContainers(ctx context.Context, rt runtime.Runtime, svc *models.Service) error {
+	containers, err := rt.ListContainers(ctx, true)
+	if err != nil {
+		return fmt.Errorf("list containers: %w", err)
+	}
+	var failed []error
+	for _, ct := range containers {
+		if ct.Labels["tidefly.service-id"] == svc.ID.String() {
+			_ = rt.StopContainer(ctx, ct.ID, runtime.StopOptions{})
+			failed = append(failed, rt.DeleteContainer(ctx, ct.ID, true))
+		}
+	}
+	return errors.Join(append(failed, manifest.RefreshPorts(ctx, h.db, rt, svc))...)
+}
+func (h *ServiceWorkers) buildImage(ctx context.Context, rt runtime.Runtime, result *converter.Result) error {
+	switch {
+	case result.BuildContext != nil:
+		df := result.DockerfilePath
+		if df == "" {
+			df = "Dockerfile"
+		}
+		return rt.BuildImageFromContext(ctx, result.BuildTag, df, result.BuildContext)
+	case result.InlineDockerfile != "":
+		return rt.BuildImage(ctx, result.BuildTag, result.InlineDockerfile)
+	default:
+		return fmt.Errorf("no build context or dockerfile")
+	}
+}
+
+// finishDeploy runs the side effects common to both the local and
+// worker-hosted success paths: notification + event bus.
+func (h *ServiceWorkers) finishDeploy(ctx context.Context, svc *models.Service, publicURL, deployID string) {
+	if h.notifier != nil {
+		var settings models.SystemSettings
+		if err := h.db.WithContext(ctx).First(&settings).Error; err == nil &&
+			settings.ExternalNotificationsEnabled && settings.NotifyOnDeploy {
+			h.notifier.Send(ctx, notification.Event{
+				Title:   fmt.Sprintf("[Deploy] %s", svc.Name),
+				Message: fmt.Sprintf("Service %q successfully deployed (url: %s)", svc.Name, publicURL),
+				Level:   "info",
+			})
+		}
+	}
+
+	if h.bus != nil {
+		h.bus.Publish(eventbus.Event{
+			Type:  eventbus.EventDeployDone,
+			Topic: eventbus.TopicDeploy,
+			Payload: eventbus.DeployDonePayload{
+				DeployID:  deployID,
+				ServiceID: svc.ID.String(),
+			},
+		})
+		h.bus.Publish(eventbus.Event{
+			Type:  eventbus.EventServiceCreated,
+			Topic: eventbus.TopicServices,
+			Payload: eventbus.ServicePayload{
+				ID:        svc.ID.String(),
+				Name:      svc.Name,
+				ProjectID: svc.ProjectID,
+			},
+		})
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
+	"github.com/codifystudios/tidefly/internal/plane/scheduler"
 )
 
 // dependencyWait is how long a deploy waits for dependencies to get ready.
@@ -243,4 +244,26 @@ func (w *DeployWorker) awaitDependencies(
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// selectWorkerForDeploy decides where a NEW service should run: on a
+// connected worker (chosen by the scheduler based on free capacity) or
+// locally on the plane node. Falls back to local — the zero-config,
+// single-node default — whenever there's no scheduler configured, no
+// workers connected, or none have enough free capacity for the request.
+// A build-required service (needs a local Docker build first) always
+// stays local for v1; shipping a built image to a worker is a later
+// phase.
+func (h *ServiceWorkers) selectWorkerForDeploy(ctx context.Context, resolved *manifest.ResolvedManifest, buildRequired bool) string {
+	if h.scheduler == nil || buildRequired {
+		return ""
+	}
+	cpuCores, memMB := manifest.RequestFromResources(resolved.Container.Resources)
+	workerID, err := h.scheduler.SelectWorker(ctx, scheduler.ResourceRequest{CPUCores: cpuCores, MemMB: memMB})
+	if err != nil {
+		// ErrNoCapacity (or no scheduler/db issue) → local fallback is the
+		// correct behavior, not a failure worth logging loudly.
+		return ""
+	}
+	return workerID
 }

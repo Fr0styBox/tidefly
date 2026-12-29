@@ -5,6 +5,13 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
+	"gorm.io/gorm"
+
 	"github.com/codifystudios/tidefly/internal/plane/infra/ingress"
 	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/notification"
@@ -14,12 +21,6 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/platform/metrics"
 	"github.com/codifystudios/tidefly/internal/plane/reconciler"
 	"github.com/codifystudios/tidefly/internal/plane/scheduler"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
-	"github.com/riverqueue/river/rivertype"
-	"gorm.io/gorm"
 )
 
 const (
@@ -64,7 +65,6 @@ func NewServer(
 	river.AddWorker(workers, &UpdateWorker{h: svc})
 	river.AddWorker(workers, &DeleteWorker{h: svc})
 	river.AddWorker(workers, &HealWorker{h: svc})
-	river.AddWorker(workers, &CleanupWorker{h: svc})
 	river.AddWorker(workers, &HealthCheckWorker{h: svc})
 	river.AddWorker(workers, &AutoscaleWorker{h: svc})
 	river.AddWorker(workers, &MetricsWorker{h: sys})
