@@ -434,14 +434,23 @@ func checkOOM(ctx context.Context, t *testing.T, rt runtime.Runtime, seen <-chan
 	if err != nil {
 		t.Fatal(err)
 	}
+	var others []runtime.ContainerEventType
 	for timer := time.After(30 * time.Second); ; {
 		select {
 		case e := <-seen:
-			if e.Name == name && e.Type == runtime.EventOOM {
+			if e.Name != name {
+				continue
+			}
+			if e.Type == runtime.EventOOM {
 				return
 			}
+			others = append(others, e.Type)
 		case <-timer:
-			t.Error("running out of memory is not reported")
+			d, err := rt.GetContainer(ctx, name)
+			if err != nil {
+				t.Fatalf("running out of memory is not reported, events %v: %v", others, err)
+			}
+			t.Errorf("running out of memory is not reported, events %v, %s with exit code %d", others, d.Status, d.ExitCode)
 			return
 		}
 	}
