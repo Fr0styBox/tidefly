@@ -40,6 +40,8 @@ type Service struct {
 	// WorkerID is set when the service runs on a remote worker node.
 	// Empty = runs on the local plane node.
 	WorkerID string `gorm:"type:varchar(64);default:''" json:"worker_id,omitempty"`
+	// Placed tells whether WorkerID was chosen, so a retry stays there.
+	Placed bool `gorm:"not null;default:false" json:"-"`
 
 	// WorkerPorts are the ports on the worker that the running containers answer
 	// on, where Traefik reaches them. Services on the plane have none.

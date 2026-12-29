@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -130,7 +131,8 @@ func TestContract(t *testing.T) {
 		}
 	}
 	remove := func() {
-		for _, name := range []string{service, "vt-contract-exit", "vt-contract-peer", "vt-contract-oom", "vt-contract-held", "vt-contract-late"} {
+		for _, name := range []string{service, "vt-contract-exit", "vt-contract-peer", "vt-contract-oom", "vt-contract-held", "vt-contract-late",
+			"vt-contract-host", "vt-contract-near", "vt-contract-far"} {
 			_ = rt.DeleteContainer(context.WithoutCancel(ctx), name, true)
 		}
 		_ = rt.DeleteNetwork(context.WithoutCancel(ctx), network)
@@ -179,6 +181,7 @@ func TestContract(t *testing.T) {
 	}
 	crash := checkLifecycle(ctx, t, rt)
 	checkEvents(t, seen, peer, crash)
+	checkIsolation(ctx, t, rt)
 	checkOOM(ctx, t, rt, seen)
 	checkBuild(ctx, t, rt)
 }
@@ -494,5 +497,54 @@ func checkPortTaken(ctx context.Context, t *testing.T, rt runtime.Runtime) {
 	}
 	if err := rt.DeleteContainer(ctx, held.Name, true); err != nil {
 		t.Errorf("delete %s: %v", held.Name, err)
+	}
+}
+
+var address = regexp.MustCompile(`inet (\d+\.\d+\.\d+\.\d+)`)
+
+// Projects have networks of their own: one reaches nothing on another, not by
+// address either.
+func checkIsolation(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	host := runtime.ContainerSpec{
+		Name: "vt-contract-host", Image: image, Network: network, Restart: "no",
+		Args: []string{"sh", "-c", "ip -4 addr show eth0; while true; do echo ok | nc -l -p 8000; done"},
+	}
+	if err := rt.CreateContainer(ctx, host); err != nil {
+		t.Fatal(err)
+	}
+	var ip string
+	eventually(t, "address of the host", func() bool {
+		logs, err := rt.ContainerLogs(ctx, host.Name, runtime.LogOptions{Tail: "10"})
+		if err != nil {
+			return false
+		}
+		defer func() { _ = logs.Close() }()
+		raw, _ := io.ReadAll(logs)
+		if m := address.FindSubmatch(raw); m != nil {
+			ip = string(m[1])
+		}
+		return ip != ""
+	})
+	probe := "for i in 1 2 3; do nc -w 2 " + ip + " 8000 </dev/null | grep -q ok && exit 7; sleep 1; done; exit 8"
+	for _, c := range []struct {
+		name, network string
+		want          int
+	}{{"vt-contract-near", network, 7}, {"vt-contract-far", second, 8}} {
+		spec := runtime.ContainerSpec{
+			Name: c.name, Image: image, Network: c.network, Restart: "no", Args: []string{"sh", "-c", probe},
+		}
+		if err := rt.CreateContainer(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		var d *runtime.ContainerDetails
+		eventually(t, c.name+" ended", func() bool {
+			var err error
+			d, err = rt.GetContainer(ctx, c.name)
+			return err == nil && d.Status == runtime.StatusExited
+		})
+		if d.ExitCode != c.want {
+			t.Errorf("%s reaching %s: exit %d, want %d", c.name, ip, d.ExitCode, c.want)
+		}
 	}
 }

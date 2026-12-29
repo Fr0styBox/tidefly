@@ -47,7 +47,8 @@ func Container(
 	named.Name = name
 	spec := toContainerSpec(&named, network, isPodman)
 	spec.Alias = svc.Name
-	if r.Exposed && network != ProxyNetwork {
+	// On a worker Traefik reaches the published port, and projects stay apart.
+	if r.Exposed && network != ProxyNetwork && svc.WorkerID == "" {
 		spec.Expose = &runtime.NetworkLink{Network: ProxyNetwork, Alias: svc.Name}
 	}
 	spec.Labels["tidefly.service-id"] = svc.ID.String()

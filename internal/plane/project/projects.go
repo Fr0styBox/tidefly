@@ -16,9 +16,10 @@ type listOutput struct {
 }
 
 type createBody struct {
-	Name        string `json:"name"                  minLength:"1" maxLength:"128"`
-	Description string `json:"description,omitempty" maxLength:"512"`
-	Color       string `json:"color,omitempty"       minLength:"4" maxLength:"9"`
+	Name        string  `json:"name"                  minLength:"1" maxLength:"128"`
+	Description string  `json:"description,omitempty" maxLength:"512"`
+	Color       string  `json:"color,omitempty"       minLength:"4" maxLength:"9"`
+	WorkerID    *string `json:"worker_id,omitempty" maxLength:"64" doc:"Server of the project: a worker ID, empty for the plane. Left out, the first deploy chooses."`
 }
 
 type createInput struct {
@@ -38,9 +39,10 @@ type getOutput struct {
 }
 
 type updateBody struct {
-	Name        string `json:"name,omitempty"        minLength:"1" maxLength:"128"`
-	Description string `json:"description,omitempty" maxLength:"512"`
-	Color       string `json:"color,omitempty"       minLength:"4" maxLength:"9"`
+	Name        string  `json:"name,omitempty"        minLength:"1" maxLength:"128"`
+	Description string  `json:"description,omitempty" maxLength:"512"`
+	Color       string  `json:"color,omitempty"       minLength:"4" maxLength:"9"`
+	WorkerID    *string `json:"worker_id,omitempty" maxLength:"64" doc:"Server of the project, only while it has no services"`
 }
 
 type updateInput struct {
@@ -82,22 +84,17 @@ func (h *Handler) create(ctx context.Context, input *createInput) (*createOutput
 		input.Body.Color = "#6366f1"
 	}
 	networkName := "tidefly_" + input.Body.Name
-	if err := h.runtime.CreateNetwork(ctx, networkName); err != nil {
-		h.log.Audit(ctx, logger.AuditEntry{
-			Action:  logger.AuditProjectCreate,
-			Success: false,
-			Details: fmt.Sprintf("name=%s network_create_failed err=%s", input.Body.Name, err),
-		})
-		return nil, fmt.Errorf("create network %q: %w", networkName, err)
+	if err := h.checkNew(ctx, input.Body.Name, input.Body.WorkerID); err != nil {
+		return nil, err
 	}
 	p := &models.Project{
 		Name:        input.Body.Name,
 		Description: input.Body.Description,
 		Color:       input.Body.Color,
 		NetworkName: networkName,
+		WorkerID:    input.Body.WorkerID,
 	}
 	if err := h.svc.Create(p); err != nil {
-		_ = h.runtime.DeleteNetwork(ctx, networkName)
 		h.log.Audit(ctx, logger.AuditEntry{
 			Action:  logger.AuditProjectCreate,
 			Success: false,
@@ -130,6 +127,11 @@ func (h *Handler) update(ctx context.Context, input *updateInput) (*updateOutput
 	if err != nil {
 		return nil, huma.Error404NotFound("project not found")
 	}
+	if input.Body.WorkerID != nil {
+		if err := h.move(ctx, &p, *input.Body.WorkerID); err != nil {
+			return nil, err
+		}
+	}
 	changes, err := h.svc.Update(&p, UpdateFields{
 		Name:        input.Body.Name,
 		Description: input.Body.Description,
@@ -152,9 +154,7 @@ func (h *Handler) delete(ctx context.Context, input *deleteInput) (*struct{}, er
 	if err != nil {
 		return nil, huma.Error404NotFound("project not found")
 	}
-	if err := h.runtime.DeleteNetwork(ctx, p.NetworkName); err != nil {
-		h.log.Warn("project", fmt.Sprintf("could not delete network %q: %v", p.NetworkName, err))
-	}
+	h.dropNetwork(ctx, &p)
 	err = h.svc.Delete(&p)
 	h.log.Audit(ctx, logger.AuditEntry{
 		Action:     logger.AuditProjectDelete,

@@ -101,6 +101,23 @@ Use `podman` instead of `docker` on Podman.
 Back up the database first. Installer builds from before 2026-12-28 delete the volumes, database
 included, when any step fails.
 
+## Projects and servers
+
+All services of a project run on one server, so that they reach each other and nothing else does.
+The first deploy chooses it: a connected worker with room for the requested resources, the plane
+if none has. A deploy that builds an image goes to the plane. An administrator can name the server
+when creating a project, and change it while the project has no services, with `worker_id` (empty
+for the plane).
+A project whose worker was removed stays tied to it: delete its services, then set `worker_id`.
+
+A project on a worker cannot build from a Git repository or an upload yet; use a ready image, or a
+project on the plane. While the worker is away, deploys wait for it and do not move elsewhere.
+Services outside a project are placed one by one. The names `proxy`, `internal` and `crowdsec`, and names that start with `stack_`,
+are reserved.
+
+The network of a project is closed to all others. On Podman, a network made by an earlier build is
+not: delete it with `podman network rm` once it has no containers, the next deploy makes it again.
+
 ## Volumes
 
 A volume belongs to the project that first deployed it, also after its service is gone. Another

@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -80,4 +81,23 @@ func (s *Service) Update(p *models.Project, fields UpdateFields) ([]string, erro
 
 func (s *Service) Delete(p *models.Project) error {
 	return s.db.Delete(p).Error
+}
+
+// HasWorker reports whether a worker exists and was not revoked.
+func (s *Service) HasWorker(ctx context.Context, id string) (bool, error) {
+	var n int64
+	err := s.db.WithContext(ctx).Model(&models.WorkerNode{}).
+		Where("id = ? AND status <> ?", id, models.WorkerStatusRevoked).Count(&n).Error
+	return n > 0, err
+}
+
+// Move changes the server of a project, unless it has services.
+func (s *Service) Move(ctx context.Context, id, workerID string) (bool, error) {
+	res := s.db.WithContext(ctx).Model(&models.Project{}).
+		Where("id = ? AND NOT EXISTS (SELECT 1 FROM services WHERE project_id = ?)", id, id).
+		Update("worker_id", workerID)
+	if res.Error != nil {
+		return false, fmt.Errorf("move project %q: %w", id, res.Error)
+	}
+	return res.RowsAffected > 0, nil
 }

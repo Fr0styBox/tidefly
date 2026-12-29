@@ -56,13 +56,16 @@ func (pm *ProjectMember) BeforeCreate(*gorm.DB) error {
 
 // Project is the organizational unit that groups manifest.
 type Project struct {
-	ID          string    `gorm:"primaryKey;size:36"           json:"id"`
-	Name        string    `gorm:"size:255;not null;uniqueIndex" json:"name"`
-	Description string    `gorm:"size:1000"                    json:"description"`
-	Color       string    `gorm:"size:7;default:'#6366f1'"     json:"color"`
-	NetworkName string    `gorm:"size:255;uniqueIndex"         json:"network_name"`
-	CreatedAt   time.Time `                                    json:"created_at"`
-	UpdatedAt   time.Time `                                    json:"updated_at"`
+	ID          string `gorm:"primaryKey;size:36"           json:"id"`
+	Name        string `gorm:"size:255;not null;uniqueIndex" json:"name"`
+	Description string `gorm:"size:1000"                    json:"description"`
+	Color       string `gorm:"size:7;default:'#6366f1'"     json:"color"`
+	NetworkName string `gorm:"size:255;uniqueIndex"         json:"network_name"`
+	// WorkerID is the server all services of the project run on: nil until the
+	// first deploy, "" for the plane.
+	WorkerID  *string   `gorm:"type:varchar(64)" json:"worker_id"`
+	CreatedAt time.Time `                                    json:"created_at"`
+	UpdatedAt time.Time `                                    json:"updated_at"`
 
 	Members []ProjectMember `gorm:"foreignKey:ProjectID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
 }

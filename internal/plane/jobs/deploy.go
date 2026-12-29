@@ -14,7 +14,6 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
 	"github.com/codifystudios/tidefly/internal/plane/models"
-	"github.com/codifystudios/tidefly/internal/plane/scheduler"
 )
 
 // dependencyWait is how long a deploy waits for dependencies to get ready.
@@ -73,7 +72,15 @@ func (w *DeployWorker) Work(ctx context.Context, job *river.Job[DeployArgs]) err
 		w.h.markFailed(&svc, err)
 		return river.JobCancel(err)
 	}
-	services, err := StackServices(ctx, w.h.db, w.h.nodes.Local(), svc, result.Manifests)
+	node, rt, err := w.target(ctx, &svc, result)
+	if err != nil {
+		w.h.markFailed(&svc, err)
+		return err
+	}
+	services, err := StackServices(ctx, w.h.db, rt, svc, result.Manifests)
+	if err == nil {
+		err = w.assign(ctx, services, node)
+	}
 	if err != nil {
 		w.h.markFailed(&svc, err)
 		return err
@@ -109,15 +116,7 @@ func (w *DeployWorker) deploy(
 			return river.JobCancel(err)
 		}
 	}
-	// Where the service runs comes first: everything below asks that server.
-	// The services of a stack share a network, so they stay on the plane, as do
-	// services with dependencies, which are looked up here.
-	if svc.WorkerID == "" && resolved.Link == nil && len(resolved.DependsOn) == 0 {
-		if err := w.place(ctx, svc, resolved, result.BuildRequired); err != nil {
-			w.h.markFailed(svc, err)
-			return err
-		}
-	}
+	// Everything below asks the server of the service.
 	rt, err := w.h.runtimeOf(ctx, svc)
 	if err != nil {
 		w.h.markFailed(svc, err)
@@ -167,7 +166,7 @@ func (w *DeployWorker) deploy(
 		}
 	}
 
-	if err := w.awaitDependencies(ctx, svc.ProjectID, resolved.DependsOn, deadline); err != nil {
+	if err := w.awaitDependencies(ctx, rt, svc.ProjectID, resolved.DependsOn, deadline); err != nil {
 		// Saved as far as the reconciler needs it to start the service later.
 		rawJSON, _ := json.Marshal(raw)
 		w.h.db.Model(&models.Service{}).Where("id = ?", svc.ID).Updates(map[string]any{
@@ -223,34 +222,17 @@ func (w *DeployWorker) deploy(
 	return nil
 }
 
-// place picks the server of a new service and notes it at once, so that what
-// a failed deploy leaves behind is found again.
-func (w *DeployWorker) place(
-	ctx context.Context, svc *models.Service, resolved *manifest.ResolvedManifest, buildRequired bool,
-) error {
-	workerID := w.h.selectWorkerForDeploy(ctx, resolved, buildRequired)
-	if workerID == "" {
-		return nil
-	}
-	if err := w.h.db.WithContext(ctx).Model(&models.Service{}).Where("id = ?", svc.ID).
-		UpdateColumn("worker_id", workerID).Error; err != nil {
-		return fmt.Errorf("place %q: %w", svc.Name, err)
-	}
-	svc.WorkerID = workerID
-	return nil
-}
-
 // awaitDependencies waits until the dependencies let a service start.
 func (w *DeployWorker) awaitDependencies(
-	ctx context.Context, projectID string, deps []manifest.Dependency, deadline time.Time,
+	ctx context.Context, rt runtime.Runtime, projectID string, deps []manifest.Dependency, deadline time.Time,
 ) error {
 	for {
-		wait, err := manifest.CheckDependencies(ctx, w.h.db, w.h.nodes.Local(), projectID, deps)
+		wait, err := manifest.CheckDependencies(ctx, w.h.db, rt, projectID, deps)
 		if err == nil || !wait {
 			return err
 		}
 		if time.Now().After(deadline) {
-			_, err = manifest.CheckDependencies(ctx, w.h.db, w.h.nodes.Local(), projectID, manifest.Required(deps))
+			_, err = manifest.CheckDependencies(ctx, w.h.db, rt, projectID, manifest.Required(deps))
 			return err
 		}
 		select {
@@ -259,26 +241,4 @@ func (w *DeployWorker) awaitDependencies(
 		case <-time.After(2 * time.Second):
 		}
 	}
-}
-
-// selectWorkerForDeploy decides where a NEW service should run: on a
-// connected worker (chosen by the scheduler based on free capacity) or
-// locally on the plane node. Falls back to local — the zero-config,
-// single-node default — whenever there's no scheduler configured, no
-// workers connected, or none have enough free capacity for the request.
-// A build-required service (needs a local Docker build first) always
-// stays local for v1; shipping a built image to a worker is a later
-// phase.
-func (h *ServiceWorkers) selectWorkerForDeploy(ctx context.Context, resolved *manifest.ResolvedManifest, buildRequired bool) string {
-	if h.scheduler == nil || buildRequired {
-		return ""
-	}
-	cpuCores, memMB := manifest.RequestFromResources(resolved.Container.Resources)
-	workerID, err := h.scheduler.SelectWorker(ctx, scheduler.ResourceRequest{CPUCores: cpuCores, MemMB: memMB})
-	if err != nil {
-		// ErrNoCapacity (or no scheduler/db issue) → local fallback is the
-		// correct behavior, not a failure worth logging loudly.
-		return ""
-	}
-	return workerID
 }

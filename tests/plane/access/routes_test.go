@@ -30,6 +30,7 @@ import (
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/middleware"
 	"github.com/codifystudios/tidefly/internal/plane/models"
+	"github.com/codifystudios/tidefly/internal/plane/nodes"
 	"github.com/codifystudios/tidefly/internal/plane/platform/ca"
 	"github.com/codifystudios/tidefly/internal/plane/platform/config"
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
@@ -126,6 +127,7 @@ func server(t *testing.T, rt runtime.Runtime) (chi.Router, huma.API, *gorm.DB) {
 			func() *river.Client[pgx.Tx] { return nil },
 			func() *ca.Service { return nil },
 			func() ingress.Adapter { return nil },
+			func() *nodes.Nodes { return nodes.New(db, rt, nil) },
 		),
 		bootstrap.Features(),
 		fx.Invoke(func(features bootstrap.FeatureRoutes) {

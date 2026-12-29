@@ -126,6 +126,9 @@ func TestEarlierDatabasesUpgrade(t *testing.T) {
 		`ALTER TABLE worker_registration_tokens DROP COLUMN token_hash, ADD COLUMN token varchar(128) NOT NULL`,
 		`CREATE TABLE container_meta (id text)`,
 		`DROP TABLE volume_owners, domain_owners`,
+		`ALTER TABLE services DROP COLUMN placed`,
+		`ALTER TABLE projects DROP COLUMN worker_id`,
+		`INSERT INTO projects (id, name, network_name) VALUES ('p1', 'p1', 'p1'), ('p4', 'p4', 'p4'), ('p5', 'p5', 'p5')`,
 		`INSERT INTO worker_registration_tokens (token, expires_at, created_by_user_id)
 		 VALUES ('tfy_reg_old', now() + interval '1 hour', 'u')`,
 		`INSERT INTO refresh_tokens VALUES ('former', 'u', now() + interval '1 day'),
@@ -135,6 +138,7 @@ func TestEarlierDatabasesUpgrade(t *testing.T) {
 		 (gen_random_uuid(), 'second', 'p2', '{"spec":{"container":{"volumes":[{"name":"data"}]}}}', now()),
 		 (gen_random_uuid(), 'broken', 'p3', 'not json', now()),
 		 (gen_random_uuid(), 'plain', 'p4', '{"spec":{"container":{}}}', now())`,
+		`UPDATE services SET worker_id = 'w1' WHERE name = 'plain'`,
 	} {
 		exec(t, old, statement)
 	}
@@ -150,5 +154,10 @@ func TestEarlierDatabasesUpgrade(t *testing.T) {
 	old.Raw(`SELECT encode(sha256('tfy_reg_old'), 'hex')`).Scan(&want)
 	if token != want || sessions != "tfy_s2_today" || owner != "data=p1" {
 		t.Errorf("token = %q, sessions = %q, owners = %q", token, sessions, owner)
+	}
+	var servers string
+	old.Raw(`SELECT string_agg(id || ':' || coalesce(worker_id, '-'), ',' ORDER BY id) FROM projects`).Scan(&servers)
+	if servers != "p1:,p4:w1,p5:-" {
+		t.Errorf("servers of the projects = %q", servers)
 	}
 }

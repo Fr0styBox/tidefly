@@ -37,10 +37,12 @@ func (p *Runtime) GetNetwork(ctx context.Context, id string) (*runtime.Network, 
 	return new(mapNetwork(n.Network)), nil
 }
 
-// CreateNetwork creates the network unless it is there already.
+// CreateNetwork creates the network unless it is there already. It is closed to
+// all other networks, also by address, as a Docker network is.
 func (p *Runtime) CreateNetwork(ctx context.Context, name string) error {
 	_, err := p.c.NetworkCreate(ctx, network.CreateOptions{
 		Name: name, Driver: "bridge", Labels: map[string]string{labelManaged: "true"}, IgnoreIfExists: true,
+		Options: map[string]string{"isolate": "strict"},
 	})
 	if err != nil {
 		return fmt.Errorf("podman create network %q: %w", name, err)
