@@ -52,5 +52,5 @@ func (n *Nodes) Runtime(ctx context.Context, workerID string) (runtime.Runtime, 
 	if n.client == nil || !n.client.IsConnected(workerID) {
 		return nil, fmt.Errorf("%w: %s", ErrOffline, workers[0].Name)
 	}
-	return n.client.Runtime(workerID, runtime.RuntimeType(workers[0].RuntimeType)), nil
+	return FixedPorts(n.client.Runtime(workerID, runtime.RuntimeType(workers[0].RuntimeType))), nil
 }

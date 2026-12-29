@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrNameTaken marks a container name that something else holds.
@@ -35,4 +36,15 @@ func MakeRoom(ctx context.Context, rt Runtime, spec ContainerSpec) error {
 		}
 	}
 	return nil
+}
+
+// PortTaken reports whether a create failed because something else has a host
+// port. The runtimes only say so in words, and they leave no container behind.
+func PortTaken(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := err.Error()
+	return strings.Contains(text, "port is already allocated") || // Docker
+		strings.Contains(text, "address already in use")
 }

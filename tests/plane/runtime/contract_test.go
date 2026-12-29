@@ -130,7 +130,7 @@ func TestContract(t *testing.T) {
 		}
 	}
 	remove := func() {
-		for _, name := range []string{service, "vt-contract-exit", "vt-contract-peer", "vt-contract-oom"} {
+		for _, name := range []string{service, "vt-contract-exit", "vt-contract-peer", "vt-contract-oom", "vt-contract-held", "vt-contract-late"} {
 			_ = rt.DeleteContainer(context.WithoutCancel(ctx), name, true)
 		}
 		_ = rt.DeleteNetwork(context.WithoutCancel(ctx), network)
@@ -146,6 +146,7 @@ func TestContract(t *testing.T) {
 	if err := rt.CreateVolume(ctx, "vt-contract-data"); err != nil {
 		t.Fatal(err)
 	}
+	checkPortTaken(ctx, t, rt)
 
 	seen := collect(ctx, rt)
 
@@ -456,5 +457,33 @@ func checkBuild(ctx context.Context, t *testing.T, rt runtime.Runtime) {
 	}
 	if err := rt.BuildImage(ctx, "localhost/vt-contract:latest", "FROM alpine:3\nRUN exit 3\n"); err == nil {
 		t.Error("a failed build passes")
+	}
+}
+
+// A worker picks the ports of its containers. Trying the next one relies on a
+// taken port being told apart and leaving no container behind.
+func checkPortTaken(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	held := runtime.ContainerSpec{
+		Name: "vt-contract-held", Image: image, Network: network, Args: []string{"sleep", "60"},
+		Ports: []runtime.PortBinding{{ContainerPort: 80, HostPort: "29998", DualStack: true}},
+	}
+	if err := rt.CreateContainer(ctx, held); err != nil {
+		t.Fatal(err)
+	}
+	late := held
+	late.Name = "vt-contract-late"
+	if err := rt.CreateContainer(ctx, late); !runtime.PortTaken(err) {
+		t.Errorf("taken port: %v", err)
+	}
+	list, err := rt.ListAllContainers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(list, func(c runtime.Container) bool { return c.Name == late.Name }) {
+		t.Error("the container that did not start stayed")
+	}
+	if err := rt.DeleteContainer(ctx, held.Name, true); err != nil {
+		t.Errorf("delete %s: %v", held.Name, err)
 	}
 }
