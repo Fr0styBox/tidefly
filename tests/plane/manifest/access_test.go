@@ -1,6 +1,7 @@
 package manifest_test
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"strings"
@@ -33,7 +34,7 @@ func api(t *testing.T) (humatest.TestAPI, *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
 

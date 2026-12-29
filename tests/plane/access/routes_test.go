@@ -106,7 +106,7 @@ func server(t *testing.T, rt runtime.Runtime) (chi.Router, huma.API, *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codifystudios/tidefly/internal/plane/models"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/argon2"
 	"gorm.io/gorm"
@@ -182,28 +183,16 @@ func GenerateRefreshToken() (string, error) {
 
 const refreshTokenTTL = 7 * 24 * time.Hour
 
-// refreshToken is the GORM model for the refresh_tokens table.
-type refreshToken struct {
-	Token     string    `gorm:"primaryKey"`
-	UserID    string    `gorm:"index;not null"`
-	ExpiresAt time.Time `gorm:"index;not null"`
-}
-
-func (refreshToken) TableName() string { return "refresh_tokens" }
-
 type TokenStore struct {
 	db *gorm.DB
 }
 
 func NewTokenStore(db *gorm.DB) *TokenStore {
-	_ = db.AutoMigrate(&refreshToken{})
-	// Earlier sessions end here, so everyone signs in again.
-	_ = db.Where("left(token, ?) <> ?", len(refreshPrefix), refreshPrefix).Delete(&refreshToken{}).Error
 	return &TokenStore{db: db}
 }
 
 func (s *TokenStore) StoreRefreshToken(ctx context.Context, token, userID string) error {
-	return s.db.WithContext(ctx).Create(&refreshToken{
+	return s.db.WithContext(ctx).Create(&models.RefreshToken{
 		Token:     token,
 		UserID:    userID,
 		ExpiresAt: time.Now().UTC().Add(refreshTokenTTL),
@@ -214,7 +203,7 @@ func (s *TokenStore) ValidateRefreshToken(ctx context.Context, token string) (st
 	if !strings.HasPrefix(token, refreshPrefix) {
 		return "", ErrInvalidToken
 	}
-	var rt refreshToken
+	var rt models.RefreshToken
 	err := s.db.WithContext(ctx).
 		Where("token = ? AND expires_at > ?", token, time.Now().UTC()).
 		First(&rt).Error
@@ -230,19 +219,19 @@ func (s *TokenStore) ValidateRefreshToken(ctx context.Context, token string) (st
 func (s *TokenStore) RevokeRefreshToken(ctx context.Context, token string) error {
 	return s.db.WithContext(ctx).
 		Where("token = ?", token).
-		Delete(&refreshToken{}).Error
+		Delete(&models.RefreshToken{}).Error
 }
 
 func (s *TokenStore) RevokeAllUserTokens(ctx context.Context, userID string) error {
 	return s.db.WithContext(ctx).
 		Where("user_id = ?", userID).
-		Delete(&refreshToken{}).Error
+		Delete(&models.RefreshToken{}).Error
 }
 
 // ExtendRefreshToken verlängert die Laufzeit eines Tokens.
 func (s *TokenStore) ExtendRefreshToken(ctx context.Context, token string) error {
 	return s.db.WithContext(ctx).
-		Model(&refreshToken{}).
+		Model(&models.RefreshToken{}).
 		Where("token = ?", token).
 		Update("expires_at", time.Now().UTC().Add(refreshTokenTTL)).Error
 }
@@ -251,5 +240,5 @@ func (s *TokenStore) ExtendRefreshToken(ctx context.Context, token string) error
 func (s *TokenStore) Cleanup(ctx context.Context) error {
 	return s.db.WithContext(ctx).
 		Where("expires_at <= ?", time.Now().UTC()).
-		Delete(&refreshToken{}).Error
+		Delete(&models.RefreshToken{}).Error
 }

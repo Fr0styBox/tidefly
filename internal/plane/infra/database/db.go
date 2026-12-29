@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/codifystudios/tidefly/internal/plane/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -34,52 +33,4 @@ func Connect(databaseURL string, isDev bool) (*gorm.DB, error) {
 	sqlDB.SetMaxIdleConns(5)
 	sqlDB.SetConnMaxLifetime(5 * time.Minute)
 	return db, nil
-}
-
-// AutoMigrate runs on startup — additive only, no data loss.
-func AutoMigrate(database *gorm.DB) error {
-	_ = database.Migrator().DropTable("container_meta")
-	if err := hashRegistrationTokens(database); err != nil {
-		return fmt.Errorf("hash registration tokens: %w", err)
-	}
-	if err := database.AutoMigrate(
-		// Auth & Users
-		&models.User{},
-		// Projects
-		&models.Project{},
-		&models.ProjectMember{},
-		&models.SystemSettings{},
-		// Containers & Services
-		&models.Service{},
-		&models.ServiceCredential{},
-		&models.Stack{},
-		// Git
-		&models.GitIntegration{},
-		&models.GitIntegrationShare{},
-		// Observability
-		&models.AppLog{},
-		&models.AuditLog{},
-		&models.Notification{},
-		// Webhooks
-		&models.Webhook{},
-		&models.WebhookDelivery{},
-		// Worker
-		&models.WorkerNode{},
-		// CA
-		&models.CertificateAuthority{},
-		&models.IssuedCertificate{},
-		&models.WorkerRegistrationToken{},
-		// Backups
-		&models.BackupConfig{},
-		&models.BackupRecord{},
-		// Volumes
-		&models.VolumeOwner{},
-		&models.DomainOwner{},
-	); err != nil {
-		return err
-	}
-	if err := recordVolumeOwners(database); err != nil {
-		return fmt.Errorf("record volume owners: %w", err)
-	}
-	return nil
 }

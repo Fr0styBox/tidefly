@@ -60,7 +60,7 @@ func ProvideDatabase(cfg *config.Config, log *applogger.Logger) (*gorm.DB, error
 	if err != nil {
 		return nil, err
 	}
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.Migrate(context.Background(), db); err != nil {
 		return nil, err
 	}
 	db = db.Session(&gorm.Session{

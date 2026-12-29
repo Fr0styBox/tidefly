@@ -84,6 +84,18 @@ To add it to an installation from before 2026-12:
 
 Do both steps together: with the variable but without the line, Traefik loses all routes.
 
+## Database upgrades
+
+The plane applies new schema migrations when it starts and does not start if one fails. There is no
+way back to an older version other than a backup, so take one before you upgrade, from the
+directory with the `.env` file:
+
+```sh
+docker exec tidefly_postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > tidefly.dump
+```
+
+Use `podman` instead of `docker` on Podman.
+
 ## Running the installer again
 
 Back up the database first. Installer builds from before 2026-12-28 delete the volumes, database

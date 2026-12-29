@@ -27,7 +27,7 @@ func TestUsableIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
 

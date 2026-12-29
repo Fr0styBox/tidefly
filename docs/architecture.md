@@ -22,7 +22,8 @@ The protocol between plane and agent is defined in `internal/proto/agent.proto`.
 ## Data
 
 PostgreSQL is the only store: state, audit log, refresh tokens and the River job queue. The schema
-is created on startup by GORM.
+is built by the versioned SQL migrations in `internal/plane/infra/database/migrations`, which the plane
+applies when it starts.
 
 ## Stack
 
@@ -30,7 +31,7 @@ is created on startup by GORM.
 | --- | --- | --- |
 | Wiring | Uber Fx | one `fx.Module` per feature |
 | HTTP and OpenAPI | Huma on chi | unchanged |
-| Database | GORM, AutoMigrate | GORM, versioned SQL migrations |
+| Database | GORM, versioned SQL migrations | unchanged |
 | Jobs | River | unchanged |
 | Podman | own HTTP client | [podkit](https://github.com/codifystudios/podkit) |
 | Command line | plain arguments | Cobra |

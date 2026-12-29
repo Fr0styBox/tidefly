@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"context"
 	"crypto"
 	"crypto/tls"
 	"errors"
@@ -34,7 +35,7 @@ func setup(t *testing.T) (*agent.Service, *ca.Service) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"issued_certificates", "certificate_authorities"} {

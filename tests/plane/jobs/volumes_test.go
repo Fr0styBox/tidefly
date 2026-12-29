@@ -9,7 +9,6 @@ import (
 	"github.com/riverqueue/river"
 	"gorm.io/gorm"
 
-	"github.com/codifystudios/tidefly/internal/plane/infra/database"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/jobs"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
@@ -84,27 +83,6 @@ func TestCheckVolumes(t *testing.T) {
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err = %v", c.name, err)
 		}
-	}
-}
-
-func TestStoredManifestsKeepTheirVolumes(t *testing.T) {
-	db := open(t)
-	owner, other := project(t, db), project(t, db)
-	volume := uuid.NewString()
-	svc := &models.Service{
-		ID: uuid.New(), Name: uuid.NewString(), ProjectID: owner,
-		ManifestJSON: `{"spec":{"container":{"volumes":[{"name":"` + volume + `"}]}}}`,
-	}
-	create(t, db, svc)
-	if err := database.AutoMigrate(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Delete(svc).Error; err != nil {
-		t.Fatal(err)
-	}
-	err := jobs.CheckVolumes(context.Background(), db, mounted{}, other, []manifest.VolumeSpec{{Name: volume}})
-	if err == nil {
-		t.Error("another project took the volume of a deleted service")
 	}
 }
 

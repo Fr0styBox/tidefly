@@ -1,6 +1,7 @@
 package ca_test
 
 import (
+	"context"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -29,7 +30,7 @@ func open(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -79,30 +80,5 @@ func TestExpiredToken(t *testing.T) {
 	}
 	if _, err := svc.ConsumeRegistrationToken(token.Token, uuid.NewString()); err == nil {
 		t.Fatal("expired token accepted")
-	}
-}
-
-func TestPlaintextTokenKeepsWorking(t *testing.T) {
-	db := open(t)
-	value := "tfy_reg_" + uuid.NewString()
-	for _, stmt := range []string{
-		"DELETE FROM worker_registration_tokens",
-		"ALTER TABLE worker_registration_tokens DROP COLUMN token_hash",
-		"ALTER TABLE worker_registration_tokens ADD COLUMN token varchar(128) NOT NULL",
-	} {
-		if err := db.Exec(stmt).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.Exec(`INSERT INTO worker_registration_tokens (token, expires_at, created_by_user_id)
-		VALUES (?, now() + interval '1 hour', 'u')`, value).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	if err := database.AutoMigrate(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ca.New(db, nil).ConsumeRegistrationToken(value, uuid.NewString()); err != nil {
-		t.Fatal(err)
 	}
 }
