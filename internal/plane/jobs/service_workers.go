@@ -432,7 +432,7 @@ type CleanupWorker struct {
 
 func (w *CleanupWorker) Work(ctx context.Context, job *river.Job[CleanupArgs]) error {
 	p := job.Args
-	// Images and volumes of the plane, workers clean up their own.
+	// Only images and volumes of the plane.
 	rt := w.h.nodes.Local()
 	allContainers, err := rt.ListContainers(ctx, true)
 	if err != nil {

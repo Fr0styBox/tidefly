@@ -82,11 +82,6 @@ func (s *Server) handleContainerEvent(ctx context.Context, event runtime.Contain
 		return
 	}
 
-	if event.Labels["tidefly.slot"] != "" &&
-		(event.Type == runtime.EventStop || event.Type == runtime.EventDie || event.Type == runtime.EventDestroy) {
-		return
-	}
-
 	switch event.Type {
 	case runtime.EventCreate:
 		s.system.log.ContainerEvent("INFO", event.ContainerID, event.Name, fmt.Sprintf("container created (image: %s)", event.Image), "")
@@ -184,7 +179,10 @@ func (s *Server) notifyOOM(ctx context.Context, event runtime.ContainerEvent) {
 }
 
 func (s *Server) enqueueHeal(ctx context.Context, event runtime.ContainerEvent) {
-	serviceName := deriveServiceName(event.Name)
+	serviceName := event.Labels["tidefly.service"]
+	if serviceName == "" {
+		serviceName = deriveServiceName(event.Name)
+	}
 	s.log.Info("jobs", fmt.Sprintf("event watcher: %s on %q → enqueuing heal", event.Type, event.Name))
 
 	healCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

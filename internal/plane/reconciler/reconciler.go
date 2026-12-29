@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -131,6 +132,7 @@ func (r *Reconciler) reconcileNode(ctx context.Context, workerID string, service
 		r.log.Info("reconciler", fmt.Sprintf("skipping %d service(s): %v", len(services), err))
 		return
 	}
+	listedAt := time.Now()
 	// A failed list must not look like a server without containers.
 	containers, err := rt.ListContainers(ctx, true)
 	if err != nil {
@@ -144,6 +146,10 @@ func (r *Reconciler) reconcileNode(ctx context.Context, workerID string, service
 		// containers in it, which are none of our business.
 		var fresh models.Service
 		if err := r.db.WithContext(ctx).First(&fresh, "id = ?", svc.ID).Error; err != nil {
+			continue
+		}
+		// A deploy that saved ports or ran since the list knows better than it.
+		if fresh.UpdatedAt.After(listedAt) || !slices.Equal(fresh.WorkerPorts, svc.WorkerPorts) {
 			continue
 		}
 		*svc = fresh
@@ -212,8 +218,13 @@ func (r *Reconciler) reconcileOne(ctx context.Context, rt runtime.Runtime, svc *
 		// deploying status keeps the next tick away from this one.
 		r.db.Model(svc).Update("status", models.ServiceStatusDeploying)
 		go r.update(ctx, rt, svc, resolved)
+		return
 	case ActionRedeploy:
 		r.redeploy(ctx, rt, svc, resolved)
+	}
+	// A route on a worker leads to ports, not to names.
+	if err := manifest.RefreshPorts(ctx, r.db, rt, svc); err != nil {
+		r.log.Error("reconciler", "save ports", err)
 	}
 }
 
