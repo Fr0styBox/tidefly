@@ -45,13 +45,15 @@ func New(cfg *config.Config, version string) (*Agent, error) {
 }
 
 func (a *Agent) Run(ctx context.Context) error {
-	// A non-empty PLANE_TOKEN is an explicit instruction to (re-)register —
+	// A new PLANE_TOKEN is an explicit instruction to (re-)register —
 	// most commonly used to recover a worker after the Plane's CA was
 	// rotated or the DB was reset, where stale local certs would otherwise
 	// silently keep being used and fail TLS validation against the new CA
 	// with a confusing "signed by unknown authority" error instead of a
 	// clear re-registration.
-	if a.cfg.Plane.Token != "" {
+	if id, ok := a.cfg.Registration(); ok {
+		a.id = id
+	} else if a.cfg.Plane.Token != "" {
 		if a.cfg.IsRegistered() {
 			slog.Info("agent: PLANE_TOKEN present — forcing re-registration (discarding existing certs)")
 		} else {
@@ -164,6 +166,9 @@ func (a *Agent) register(ctx context.Context) error {
 	}
 
 	a.id = reg.WorkerID
+	if err := a.cfg.SaveRegistration(a.id); err != nil {
+		slog.Warn("agent: registration not noted, a restart may ask for a new token", "error", err)
+	}
 	slog.Info("agent: certs saved", "cert", a.cfg.Plane.CertFile, "expires_at", reg.ExpiresAt)
 
 	patchEnvAfterRegistration(a.cfg.Agent.EnvFile, a.id)
@@ -227,13 +232,17 @@ func (a *Agent) connect(ctx context.Context) error {
 	go a.heartbeatLoop(ctx, stream, heartbeatDone)
 	defer close(heartbeatDone)
 
+	// A call whose answer cannot reach the plane anymore is given up.
+	calls, cancel := context.WithCancel(ctx)
+	defer cancel()
 	handler := NewCommandHandler(a.cfg, stream, a.rt)
+	defer handler.Close()
 	for {
 		msg, err := stream.Recv()
 		if err != nil {
 			return fmt.Errorf("recv: %w", err)
 		}
-		if err := handler.Handle(ctx, msg); err != nil {
+		if err := handler.Handle(calls, msg); err != nil {
 			slog.Error("agent: handle command error", "error", err)
 		}
 	}
