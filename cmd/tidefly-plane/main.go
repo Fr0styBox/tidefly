@@ -7,20 +7,19 @@ import (
 	"os"
 
 	"github.com/codifystudios/tidefly/internal/plane/bootstrap"
-	"github.com/codifystudios/tidefly/internal/plane/system"
+	"github.com/codifystudios/tidefly/internal/plane/selfupdate"
 	"go.uber.org/fx"
 )
 
 var migrateOnly = flag.Bool("migrate-only", false, "run database migrations and exit")
 
 func main() {
-	// Special one-shot mode: this same binary/image is used as the companion
-	// updater container's entrypoint during self-update (see
-	// system.spawnSelfUpdateHelper). Must be checked before flag.Parse()/
-	// bootstrap, since the helper container has no DB config and shouldn't
-	// touch normal app initialization at all.
-	if len(os.Args) > 1 && os.Args[1] == "--self-update-finish" {
-		system.RunSelfUpdateFinish()
+	// The same binary finishes a self-update in a helper container, which has no
+	// configuration and must not start anything else.
+	if len(os.Args) > 1 && os.Args[1] == selfupdate.Flag {
+		if !selfupdate.Finish() {
+			os.Exit(1)
+		}
 		return
 	}
 

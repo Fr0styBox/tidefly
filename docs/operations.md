@@ -96,6 +96,18 @@ docker exec tidefly_postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_D
 
 Use `podman` instead of `docker` on Podman.
 
+The update from the dashboard fetches all images first, then replaces the plane: a helper container
+(`tidefly_backend_updater`) stops the old one and starts the new one under its name, so the plane is
+shortly away. If the new one does not get healthy, the old one starts again. The log of the helper
+says why; it stays until the next update. A migration that already ran is not undone, so a release
+must not remove what the one before it needs.
+
+If the host or the helper dies in the middle of an update, bring the old plane back by hand: remove
+`tidefly_backend` if it exists, then run `docker rename tidefly_backend_old tidefly_backend` and
+`docker start tidefly_backend`.
+
+Podman installations from before this change mount the wrong socket: run the installer again.
+
 ## Running the installer again
 
 Back up the database first. Installer builds from before 2026-12-28 delete the volumes, database

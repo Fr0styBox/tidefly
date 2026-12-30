@@ -24,6 +24,7 @@ trap cleanup EXIT
 
 (cd "$root" && CGO_ENABLED=0 go test -c -o "$dir/runtime.test" ./tests/plane/runtime)
 (cd "$root" && CGO_ENABLED=0 go test -c -o "$dir/agent.test" ./tests/agent)
+(cd "$root" && CGO_ENABLED=0 go test -c -o "$dir/selfupdate.test" ./tests/plane/selfupdate)
 
 "${docker[@]}" run -d --privileged --name "$name" -v "$dir:/p:ro" "docker:$version-dind-rootless" >/dev/null
 
@@ -35,8 +36,8 @@ done
 "${docker[@]}" exec "${env[@]}" "$name" docker info --format 'Docker {{.ServerVersion}} {{.SecurityOptions}}'
 
 status=0
-for suite in runtime agent; do
+for suite in runtime agent selfupdate; do
 	"${docker[@]}" exec "${env[@]}" -e TEST_RUNTIME=docker -e TEST_RUNTIME_NO_LIMITS=1 "$name" "/p/$suite.test" \
-		-test.run='^(TestContract|TestDeploy)$' -test.timeout=5m -test.v || status=1
+		-test.run='^(TestContract|TestDeploy|TestSwap)$' -test.timeout=5m -test.v || status=1
 done
 exit $status

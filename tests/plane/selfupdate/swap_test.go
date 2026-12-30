@@ -1,0 +1,173 @@
+package selfupdate_test
+
+import (
+	"cmp"
+	"context"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/client"
+	"github.com/docker/go-connections/nat"
+
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/docker"
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/podman"
+	"github.com/codifystudios/tidefly/internal/plane/selfupdate"
+)
+
+const (
+	name = "vt-swap"
+	port = "28765"
+)
+
+// open connects to the runtime named by TEST_RUNTIME, both ways.
+func open(t *testing.T) (*client.Client, runtime.Runtime) {
+	t.Helper()
+	kind, socket := os.Getenv("TEST_RUNTIME"), os.Getenv("TEST_RUNTIME_SOCKET")
+	var (
+		rt  runtime.Runtime
+		err error
+	)
+	switch kind {
+	case "docker":
+		if socket == "" {
+			socket = strings.TrimPrefix(cmp.Or(os.Getenv("DOCKER_HOST"), "/var/run/docker.sock"), "unix://")
+		}
+		rt, err = docker.New(socket, nil)
+	case "podman":
+		if socket == "" {
+			socket = runtime.DefaultPodmanSocket()
+		}
+		rt, err = podman.New(socket, nil)
+	default:
+		t.Skip("TEST_RUNTIME is not set")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli, err := client.NewClientWithOpts(client.WithHost("unix://"+socket), client.WithAPIVersionNegotiation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cli, rt
+}
+
+func inspect(ctx context.Context, t *testing.T, cli *client.Client) container.InspectResponse {
+	t.Helper()
+	c, err := cli.ContainerInspect(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestSwap(t *testing.T) {
+	cli, rt := open(t)
+	ctx := context.Background()
+	networks := []string{"vt-swap-a", "vt-swap-b"}
+	remove := func() {
+		for _, c := range []string{name, name + "_old"} {
+			_ = cli.ContainerRemove(ctx, c, container.RemoveOptions{Force: true})
+		}
+		for _, n := range networks {
+			_ = cli.NetworkRemove(ctx, n)
+		}
+		for _, tag := range []string{"1", "2", "sick", "bad", "broken"} {
+			_ = rt.DeleteImage(ctx, "localhost/vt-swap:"+tag, true)
+		}
+	}
+	remove()
+	t.Cleanup(remove)
+	for tag, cmd := range map[string]string{
+		"1": `["sleep", "600"]`, "2": `["sleep", "601"]`, "sick": `["sleep", "602"]`,
+		"bad": `["false"]`, "broken": `["/nothing"]`,
+	} {
+		// sleep ignores the usual stop signal, which costs half a minute a swap.
+		file := "FROM docker.io/library/alpine:3\nSTOPSIGNAL SIGKILL\nENV VERSION=" + tag +
+			"\nLABEL version=" + tag + "\nCMD " + cmd + "\n"
+		if err := rt.BuildImage(ctx, "localhost/vt-swap:"+tag, file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range networks {
+		if _, err := cli.NetworkCreate(ctx, n, network.CreateOptions{Driver: "bridge"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created, err := cli.ContainerCreate(ctx, &container.Config{
+		Image: "localhost/vt-swap:1", Env: []string{"OWN=yes"}, Labels: map[string]string{"own": "yes"},
+		ExposedPorts: nat.PortSet{"80/tcp": {}},
+		Healthcheck: &container.HealthConfig{
+			Test: []string{"CMD-SHELL", `test "$VERSION" != sick`}, Interval: time.Second, Retries: 2,
+		},
+	}, &container.HostConfig{
+		NetworkMode:   container.NetworkMode(networks[0]),
+		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+		PortBindings:  nat.PortMap{"80/tcp": {{HostIP: "127.0.0.1", HostPort: port}}},
+	}, &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
+		networks[0]: {Aliases: []string{"vt-alias"}},
+	}}, nil, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.NetworkConnect(ctx, networks[1], created.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := selfupdate.Swap(ctx, cli, name, "localhost/vt-swap:2"); err != nil {
+		t.Fatal(err)
+	}
+	next := inspect(ctx, t, cli)
+	checkSwapped(t, next, networks)
+	if _, err := cli.ContainerInspect(ctx, name+"_old"); err == nil {
+		t.Error("the old container is left")
+	}
+
+	// A version that is unhealthy, ends, cannot start or does not exist leaves
+	// the running one.
+	for _, tag := range []string{"sick", "bad", "broken", "none"} {
+		image := "localhost/vt-swap:" + tag
+		err := selfupdate.Swap(ctx, cli, name, image)
+		if err == nil {
+			t.Errorf("%s: no error", image)
+		}
+		t.Log(err)
+		if now := inspect(ctx, t, cli); now.ID != next.ID || !now.State.Running {
+			t.Errorf("%s: the old container does not serve: %s", image, now.State.Status)
+		}
+	}
+}
+
+func checkSwapped(t *testing.T, c container.InspectResponse, networks []string) {
+	t.Helper()
+	if c.State.Health == nil || c.State.Health.Status != container.Healthy {
+		t.Errorf("health: %+v", c.State.Health)
+	}
+	if !c.State.Running || c.Config.Labels["own"] != "yes" || c.Config.Labels["version"] != "2" ||
+		!slices.Contains(c.Config.Env, "OWN=yes") || !slices.Contains(c.Config.Env, "VERSION=2") ||
+		!slices.Contains(c.Config.Cmd, "601") {
+		t.Errorf("setup: %s env %v labels %v cmd %v", c.State.Status, c.Config.Env, c.Config.Labels, c.Config.Cmd)
+	}
+	for _, n := range networks {
+		if c.NetworkSettings.Networks[n] == nil {
+			t.Errorf("not on %s", n)
+		}
+	}
+	if e := c.NetworkSettings.Networks[networks[0]]; e == nil || !slices.Contains(e.Aliases, "vt-alias") {
+		t.Error("the alias is gone")
+	}
+	if b := c.HostConfig.PortBindings["80/tcp"]; len(b) != 1 || b[0].HostPort != port {
+		t.Errorf("ports: %v", c.HostConfig.PortBindings)
+	}
+	if c.HostConfig.RestartPolicy.Name != container.RestartPolicyUnlessStopped {
+		t.Errorf("restart policy: %s", c.HostConfig.RestartPolicy.Name)
+	}
+}

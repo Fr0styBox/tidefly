@@ -161,3 +161,11 @@ func TestEarlierDatabasesUpgrade(t *testing.T) {
 		t.Errorf("servers of the projects = %q", servers)
 	}
 }
+
+// After a rolled back update the older plane starts on the newer database.
+func TestANewerDatabaseIsNoError(t *testing.T) {
+	db := empty(t)
+	migrate(t, db)
+	exec(t, db, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (99999, true)`)
+	migrate(t, db)
+}

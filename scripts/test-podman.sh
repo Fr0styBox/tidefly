@@ -24,6 +24,7 @@ trap cleanup EXIT
 
 (cd "$root" && CGO_ENABLED=0 go test -c -o "$dir/runtime.test" ./tests/plane/runtime)
 (cd "$root" && CGO_ENABLED=0 go test -c -o "$dir/agent.test" ./tests/agent)
+(cd "$root" && CGO_ENABLED=0 go test -c -o "$dir/selfupdate.test" ./tests/plane/selfupdate)
 # The image is set up for nesting without cgroups and on the host network. The
 # tests need both as on a real host.
 cat >"$dir/containers.conf" <<'CONF'
@@ -73,8 +74,8 @@ fi
 wait_for "${podman[@]}" exec "$name" test -S /tmp/podman.sock
 
 status=0
-for suite in runtime agent; do
+for suite in runtime agent selfupdate; do
 	"${podman[@]}" exec "${env[@]}" -e TEST_RUNTIME=podman -e TEST_RUNTIME_SOCKET=/tmp/podman.sock \
-		"$name" "/p/$suite.test" -test.run='^(TestContract|TestDeploy)$' -test.timeout=5m -test.v || status=1
+		"$name" "/p/$suite.test" -test.run='^(TestContract|TestDeploy|TestSwap)$' -test.timeout=5m -test.v || status=1
 done
 exit $status
