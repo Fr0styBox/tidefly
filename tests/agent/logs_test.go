@@ -83,7 +83,7 @@ func TestStreamLogs(t *testing.T) {
 	}
 	spec := runtime.ContainerSpec{
 		Name: name, Image: image, Network: network,
-		Args: []string{"sh", "-c", "echo from-worker; echo to-stderr >&2; sleep 600"},
+		Args: []string{"sh", "-c", "while true; do echo from-worker; echo to-stderr >&2; sleep 1; done"},
 	}
 	if err := rt.CreateContainer(ctx, spec); err != nil {
 		t.Fatal(err)
@@ -103,39 +103,47 @@ func TestStreamLogs(t *testing.T) {
 			StreamLogs: &agentpb.CmdStreamLogs{ContainerId: container, Follow: follow, TailLines: 10},
 		}})
 	}
-	// Both lines, in whatever order the streams come.
-	lines := func(id string) {
-		got := map[string]bool{}
-		for range 2 {
-			m := stream.next(t)
-			l := m.GetContainerLogs()
-			if l.GetCommandId() != id {
-				t.Fatalf("want a line of %s, got %v", id, m)
-			}
-			got[l.Line] = l.IsStderr
+	// next returns a line of the command, or false at its end.
+	line := func(id string, got map[string]bool) bool {
+		t.Helper()
+		m := stream.next(t)
+		if m.GetCommandAck().GetCommandId() == id {
+			return false
 		}
+		l := m.GetContainerLogs()
+		if l.GetCommandId() != id {
+			t.Fatalf("want a line or the end of %s, got %v", id, m)
+		}
+		got[l.Line] = l.IsStderr
+		return true
+	}
+	both := func(id string, got map[string]bool) {
+		t.Helper()
 		if stderr, ok := got["from-worker"]; !ok || stderr || !got["to-stderr"] {
 			t.Errorf("%s: %v", id, got)
-		}
-	}
-	ended := func(id string) {
-		if m := stream.next(t); m.GetCommandAck().GetCommandId() != id {
-			t.Fatalf("want the end of %s, got %v", id, m)
 		}
 	}
 
 	// Following ends when the plane gives it up, not with the container.
 	logs("follow", name, true)
-	lines("follow")
+	got := map[string]bool{}
+	for len(got) < 2 {
+		if !line("follow", got) {
+			t.Fatalf("follow ends by itself: %v", got)
+		}
+	}
+	both("follow", got)
 	handle("stop", &agentpb.PlaneMessage{Payload: &agentpb.PlaneMessage_Runtime{
 		Runtime: &agentpb.CmdRuntime{Method: remote.MethodCancel, Args: []byte("follow")},
 	}})
-	ended("follow")
+	for line("follow", got) {
+	}
 
-	// Only now are both lines sure to be written.
 	logs("tail", name, false)
-	lines("tail")
-	ended("tail")
+	got = map[string]bool{}
+	for line("tail", got) {
+	}
+	both("tail", got)
 
 	logs("gone", "vt-agent-nothing", false)
 	if m := stream.next(t); m.GetError().GetCommandId() != "gone" {
