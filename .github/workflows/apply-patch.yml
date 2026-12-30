@@ -6,10 +6,9 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: fix/semver-prerelease
       - run: |
+          git clone --depth 1 --branch fix/semver-prerelease https://x-access-token:${{ github.token }}@github.com/Fr0styBox/tidefly.git repo
+          cd repo
           curl -fsSL https://paste.rs/yNgyI -o changes.patch
           git apply changes.patch
           rm changes.patch
