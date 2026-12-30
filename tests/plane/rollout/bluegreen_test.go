@@ -209,3 +209,17 @@ func TestAutoscaledServiceKeepsItsSize(t *testing.T) {
 		t.Errorf("containers %v", got)
 	}
 }
+
+func TestScaleDownAfterBlueGreen(t *testing.T) {
+	db := open(t)
+	svc, rt := serving(t, db, "")
+	if err := deploy(db, rt, svc, manifest.ResolvedScaling{Replicas: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollout.RemoveReplica(context.Background(), db, rt, svc, slices.Clone(rt.containers)); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.names(); !slices.Equal(got, want(svc, "-green", "-green-2")) {
+		t.Errorf("containers %v", got)
+	}
+}
