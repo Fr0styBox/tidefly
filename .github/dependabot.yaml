@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
+    labels: [dependencies]
     schedule:
       interval: weekly
     groups:
@@ -13,6 +14,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /
+    labels: [dependencies]
     schedule:
       interval: weekly
     groups:
@@ -21,6 +23,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    labels: [dependencies]
     schedule:
       interval: weekly
     groups:
@@ -29,5 +32,6 @@ updates:
 
   - package-ecosystem: docker
     directories: [/deploy, /apps/web]
+    labels: [dependencies]
     schedule:
       interval: weekly

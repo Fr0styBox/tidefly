@@ -35,6 +35,20 @@ listens on <http://localhost:8181>. Set `API_DOCS_ENABLED=true` for the API refe
 
 Run one with `moon run <task>`.
 
+## Runtime tests
+
+The tests that need a container runtime are skipped unless `TEST_RUNTIME` names one. They create
+and remove containers, images and networks whose names start with `vt-`.
+
+```sh
+TEST_RUNTIME=docker go test ./tests/plane/runtime ./tests/agent ./tests/plane/selfupdate
+TEST_RUNTIME=podman go test ./tests/plane/runtime ./tests/agent ./tests/plane/selfupdate
+```
+
+`TEST_RUNTIME_REMOTE=1` runs the runtime contract over the calls a plane sends to a worker.
+`scripts/test-podman.sh v5.8` (also `v6.2`, `-rootless`) and `scripts/test-docker-rootless.sh` run
+them against other versions inside a privileged container. CI runs all of them.
+
 ## Database changes
 
 The schema changes only through [goose](https://github.com/pressly/goose) migrations in
@@ -52,5 +66,5 @@ migrations. The test in `tests/plane/database` fails when the migrations and the
 ## Tests
 
 Go tests live under `tests/`. Tests that need a database are skipped unless `TEST_DATABASE_URL` points to a
-Postgres database whose user may create databases. Adding tests is part of the
-[roadmap](../ROADMAP.md). The rules are in the [style guide](style-guide.md#tests).
+Postgres database whose user may create databases. The rules are in the
+[style guide](style-guide.md#tests).

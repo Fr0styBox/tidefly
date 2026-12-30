@@ -1,41 +1,54 @@
-# Tidefly
+<p align="center">
+  <img src="docs/assets/tidefly.svg" alt="Tidefly" width="420" />
+</p>
 
-Deploy and run containers on your own Docker or Podman hosts.
+<h1 align="center">Tidefly</h1>
+
+<p align="center">
+  Deploy and run containers on your own Docker or Podman servers.
+</p>
+
+<p align="center">
+  <a href="https://github.com/codifystudios/tidefly/actions/workflows/ci.yaml"><img src="https://github.com/codifystudios/tidefly/actions/workflows/ci.yaml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="AGPL-3.0" /></a>
+</p>
+
+<p align="center">
+  <a href="docs/operations.md">Operations</a> ·
+  <a href="docs/development.md">Development</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="https://github.com/codifystudios/tidefly/issues">Issues</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+> **Status:** alpha, no release yet. Interfaces and the database schema still change. Do not use it
+> in production.
 
 A control plane with a web dashboard, and an agent on every further server. Git repositories,
-Compose files, Dockerfiles and images go in; Tidefly builds, routes them through Traefik and keeps
-them running.
+Compose files, Dockerfiles and images go in; Tidefly builds them, routes them through Traefik and
+keeps them running.
 
-> **Alpha.** Interfaces and the database schema still change. Do not use it in production yet.
+## What it does
 
-## Read next
+- **Deploys** from a Git repository, a Compose file, a Dockerfile or an image, with rolling,
+  recreate or blue-green updates.
+- **Several servers:** workers connect outwards to the plane over mTLS with post-quantum keys. All
+  services of a project run on one server, in a network of their own.
+- **Keeps things running:** health checks, restarts, and autoscaling by CPU or memory.
+- **Docker and Podman**, rootful and rootless.
+- **Around it:** routing and TLS through Traefik, Git integrations and webhooks, volumes, database
+  backups to S3, notifications and an audit log.
 
-| I want to … | Read |
-| --- | --- |
-| understand how the parts fit together | [docs/architecture.md](docs/architecture.md) |
-| run it locally, write code, test | [docs/development.md](docs/development.md) |
-| install and run it on a server | [docs/operations.md](docs/operations.md) |
-| cut a release | [docs/releases.md](docs/releases.md) |
-| see what comes next | [ROADMAP.md](ROADMAP.md) |
-| contribute | [CONTRIBUTING.md](CONTRIBUTING.md) and the [style guide](docs/style-guide.md) |
-| report a vulnerability | [SECURITY.md](SECURITY.md) |
+Not there yet: container pages and consoles for workers
+([#99](https://github.com/codifystudios/tidefly/issues/99)) and secrets in manifests
+([#96](https://github.com/codifystudios/tidefly/issues/96)).
 
-## What is where
+## Built with
 
-```
-cmd/            tidefly-plane, tidefly-agent, tidefly-installer, healthcheck
-internal/
-  plane/        control plane
-  agent/        worker agent
-  installer/    setup wizard
-  proto/        protocol between plane and agent
-apps/web/       dashboard
-deploy/         Dockerfiles and environment examples
-scripts/        install scripts, protocol generator
-docs/           this documentation
-```
+Go, PostgreSQL, River, Huma, Traefik, [podkit](https://github.com/codifystudios/podkit) and a
+SvelteKit dashboard.
 
-## Quick start
+## Run it from source
 
 ```sh
 proto install && pnpm install
@@ -43,6 +56,16 @@ moon run backend:setup    # wizard: starts the services and writes .env.dev
 moon run backend:dev      # plane on :8181
 moon run web:dev          # dashboard
 ```
+
+[docs/development.md](docs/development.md) has the details, [docs/architecture.md](docs/architecture.md)
+shows how the parts fit together.
+
+## Contributing
+
+Help is welcome. Issues labelled
+[good first issue](https://github.com/codifystudios/tidefly/labels/good%20first%20issue) are a good
+place to start, [CONTRIBUTING.md](CONTRIBUTING.md) says how. Report vulnerabilities as described in
+[SECURITY.md](SECURITY.md).
 
 ## License
 

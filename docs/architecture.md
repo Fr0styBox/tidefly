@@ -4,7 +4,7 @@
 browser ── HTTP, WebSocket ──► plane ──► PostgreSQL
                                  │  └──► Docker or Podman on the same host
                                  │
-                                 ◄── gRPC with mTLS ── agent ──► Docker on a worker
+                                 ◄── gRPC with mTLS ── agent ──► Docker or Podman on a worker
 Traefik ── polls its routes ───► plane
 ```
 
@@ -13,7 +13,7 @@ Traefik ── polls its routes ───► plane
 | Part | Does |
 | --- | --- |
 | Plane | HTTP API, jobs, reconciler, certificate authority for agents, gRPC server |
-| Agent | connects outwards to the plane, runs its commands, reports heartbeats |
+| Agent | connects outwards to the plane, runs its runtime calls, reports heartbeats |
 | Installer | terminal wizard that writes the configuration and starts the services |
 | Dashboard | SvelteKit app in `apps/web` |
 
@@ -33,7 +33,7 @@ applies when it starts.
 | HTTP and OpenAPI | Huma on chi | unchanged |
 | Database | GORM, versioned SQL migrations | unchanged |
 | Jobs | River | unchanged |
-| Podman | own HTTP client | [podkit](https://github.com/codifystudios/podkit) |
+| Podman | [podkit](https://github.com/codifystudios/podkit) | unchanged |
 | Command line | plain arguments | Cobra |
 
 The steps are in the [roadmap](../ROADMAP.md).

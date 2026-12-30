@@ -1,18 +1,40 @@
 # Contributing
 
-1. Set up the project: [docs/development.md](docs/development.md).
-2. Read the [style guide](docs/style-guide.md). It builds on the Uber Go Style Guide.
-3. Pick an [issue](https://github.com/codifystudios/tidefly/issues), or open one before larger work.
-4. Branch from `main` and keep the pull request to one topic.
+Thank you for helping. Small pull requests are as welcome as large ones.
 
-Before you open it:
+## Find something to do
+
+- [good first issue](https://github.com/codifystudios/tidefly/labels/good%20first%20issue): small
+  and self-contained, with a place to start.
+- [help wanted](https://github.com/codifystudios/tidefly/labels/help%20wanted): larger, talk about
+  the approach in the issue first.
+- An issue with an assignee is taken. Comment on a free one before you start, so that two people do
+  not build the same.
+- For anything without an issue that is more than a small fix, open one first.
+
+## Set up
+
+[docs/development.md](docs/development.md) has the tools and the first run.
+[docs/architecture.md](docs/architecture.md) shows how the parts fit together.
+
+## Write it
+
+- Follow the [style guide](docs/style-guide.md). It builds on the Uber Go Style Guide.
+- A new behaviour and a fixed bug come with a test, under `tests/`.
+- Keep a pull request to one topic and branch from `main`.
+
+## Before you open the pull request
 
 ```sh
 moon run :test :lint :build
-moon run web:check
+moon run web:check            # if you changed the dashboard
 ```
 
-After changing `internal/proto/agent.proto`, run `moon run backend:proto` and commit the result.
+If you changed how containers are run, test against a real runtime, see
+[runtime tests](docs/development.md#runtime-tests). After changing `internal/proto/agent.proto`, run
+`moon run backend:proto` and commit the result.
 
 Commit messages are one line in the [Conventional Commits](https://www.conventionalcommits.org)
-form. Report vulnerabilities as described in [SECURITY.md](SECURITY.md), never as an issue.
+form. CI runs on a pull request from a fork once a maintainer approves it.
+
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md), never as an issue.
