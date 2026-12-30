@@ -201,7 +201,7 @@ service also sits on the proxy network, so:
 ## Failed deploys
 
 A service whose first deploy fails stays, with the error, and keeps its name until you delete it. A
-deploy still unfinished after 20 minutes is marked as failed at the next health check.
+deploy still unfinished after 35 minutes is marked as failed at the next health check.
 
 ## Autoscaling
 
