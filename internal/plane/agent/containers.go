@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 
-	agentpb "github.com/codifystudios/tidefly/internal/proto"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 )
@@ -36,27 +35,23 @@ func (h *Handler) listWorkerContainers(ctx context.Context, input *listWorkerCon
 	if !h.agentClient.IsConnected(input.ID) {
 		return nil, huma.Error404NotFound("worker not connected")
 	}
-	containers, err := h.agentClient.ListContainers(ctx, input.ID)
+	containers, err := h.agentClient.Runtime(input.ID, "").ListContainers(ctx, true)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("failed to list containers: " + err.Error())
 	}
 	result := make([]containerInfo, 0, len(containers))
 	for _, c := range containers {
-		result = append(result, protoToContainerInfo(c))
+		result = append(result, containerInfo{
+			ID:      c.ID,
+			Name:    c.Name,
+			Image:   c.Image,
+			Status:  c.State,
+			State:   c.State,
+			Created: c.Created.UnixMilli(),
+			Labels:  c.Labels,
+		})
 	}
 	return &listWorkerContainersOutput{Body: result}, nil
-}
-
-func protoToContainerInfo(c *agentpb.Container) containerInfo {
-	return containerInfo{
-		ID:      c.Id,
-		Name:    c.Name,
-		Image:   c.Image,
-		Status:  c.Status,
-		State:   c.State,
-		Created: c.Created,
-		Labels:  c.Labels,
-	}
 }
 
 // ── WorkerContainerLogs (SSE) ─────────────────────────────────────────────────

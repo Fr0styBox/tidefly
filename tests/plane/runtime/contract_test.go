@@ -185,6 +185,10 @@ func TestContract(t *testing.T) {
 	if err := rt.CreateContainer(ctx, taken); !errors.Is(err, runtime.ErrNameTaken) {
 		t.Errorf("foreign name: %v", err)
 	}
+	nowhere := runtime.ContainerSpec{Name: "vt-contract-nowhere", Image: "localhost/vt-no-registry:latest", Network: network}
+	if err := rt.CreateContainer(ctx, nowhere); err == nil {
+		t.Error("an image that is nowhere starts")
+	}
 	crash := checkLifecycle(ctx, t, rt)
 	checkEvents(t, seen, peer, crash)
 	checkIsolation(ctx, t, rt)

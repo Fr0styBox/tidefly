@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/remote"
@@ -34,7 +33,7 @@ func (c *caller) Call(ctx context.Context, method string, args []byte) ([]byte, 
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			c.cancel(conn, id)
+			c.client.cancel(conn, c.workerID, id)
 		}
 		return nil, err
 	}
@@ -46,19 +45,4 @@ func (c *caller) Call(ctx context.Context, method string, args []byte) ([]byte, 
 		return nil, &remote.Error{Message: result.Error, Kind: result.ErrorKind}
 	}
 	return result.Result, nil
-}
-
-// cancel tells the worker to give up a call nobody waits for anymore, so that
-// it cannot take effect after a later one.
-func (c *caller) cancel(conn *WorkerConn, id string) {
-	err := conn.SendNoWait(&agentpb.PlaneMessage{
-		CommandId: cmdID(),
-		WorkerId:  c.workerID,
-		Payload: &agentpb.PlaneMessage_Runtime{
-			Runtime: &agentpb.CmdRuntime{Method: remote.MethodCancel, Args: []byte(id)},
-		},
-	})
-	if err != nil {
-		slog.Warn("agent server: cancel not sent", "worker_id", c.workerID, "error", err)
-	}
 }

@@ -7,14 +7,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/codifystudios/tidefly/internal/agent/config"
+	"github.com/google/uuid"
+
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/remote"
 	agentpb "github.com/codifystudios/tidefly/internal/proto"
-	"github.com/google/uuid"
 )
 
 type CommandHandler struct {
-	cfg    *config.Config
 	stream agentpb.AgentService_ConnectClient
 	rt     *RuntimeClient
 
@@ -26,9 +25,8 @@ type CommandHandler struct {
 	running map[string]context.CancelFunc
 }
 
-func NewCommandHandler(cfg *config.Config, stream agentpb.AgentService_ConnectClient, rt *RuntimeClient) *CommandHandler {
+func NewCommandHandler(stream agentpb.AgentService_ConnectClient, rt *RuntimeClient) *CommandHandler {
 	return &CommandHandler{
-		cfg:     cfg,
 		stream:  stream,
 		rt:      rt,
 		runtime: remote.NewServer(rt.rt),
@@ -54,72 +52,33 @@ func (h *CommandHandler) Handle(ctx context.Context, msg *agentpb.PlaneMessage) 
 			return fmt.Errorf("plane rejected connection: %s", p.Ack.Reason)
 		}
 		slog.Info("agent: connection accepted by plane")
-		return nil
-
-	case *agentpb.PlaneMessage_ListContainers:
-		return h.handleListContainers(ctx, msg.CommandId)
-
-	case *agentpb.PlaneMessage_StartContainer:
-		return h.handleStartContainer(ctx, msg.CommandId, p.StartContainer.ContainerId)
-
-	case *agentpb.PlaneMessage_StopContainer:
-		return h.handleStopContainer(ctx, msg.CommandId, p.StopContainer.ContainerId, p.StopContainer.TimeoutSec)
-
-	case *agentpb.PlaneMessage_RestartContainer:
-		return h.handleRestartContainer(ctx, msg.CommandId, p.RestartContainer.ContainerId)
-
-	case *agentpb.PlaneMessage_RemoveContainer:
-		return h.handleRemoveContainer(ctx, msg.CommandId, p.RemoveContainer.ContainerId, p.RemoveContainer.Force)
-
-	case *agentpb.PlaneMessage_StreamLogs:
-		go h.handleStreamLogs(ctx, msg.CommandId, p.StreamLogs)
-		return nil
-
-	case *agentpb.PlaneMessage_Deploy:
-		go h.handleDeploy(ctx, msg.CommandId, p.Deploy)
-		return nil
-
-	case *agentpb.PlaneMessage_CollectMetrics:
-		return h.handleCollectMetrics(ctx, msg.CommandId)
-
-	case *agentpb.PlaneMessage_Heal:
-		go h.handleHeal(ctx, msg.CommandId, p.Heal)
-		return nil
-
-	case *agentpb.PlaneMessage_BlueGreen:
-		go h.handleBlueGreen(ctx, msg.CommandId, p.BlueGreen)
-		return nil
-
-	case *agentpb.PlaneMessage_RollingUpdate:
-		go h.handleRollingUpdate(ctx, msg.CommandId, p.RollingUpdate)
-		return nil
-
-	case *agentpb.PlaneMessage_Autoscale:
-		go h.handleAutoscale(ctx, msg.CommandId, p.Autoscale)
-		return nil
 
 	case *agentpb.PlaneMessage_Runtime:
+		if p.Runtime.Method == remote.MethodCancel {
+			h.cancel(string(p.Runtime.Args))
+			return nil
+		}
 		// A pull or a stop must not hold up the next command.
-		h.startRuntime(ctx, msg.CommandId, p.Runtime)
-		return nil
+		h.start(ctx, msg.CommandId, func(ctx context.Context) {
+			h.handleRuntime(ctx, msg.CommandId, p.Runtime)
+		})
+
+	case *agentpb.PlaneMessage_StreamLogs:
+		h.start(ctx, msg.CommandId, func(ctx context.Context) {
+			h.handleStreamLogs(ctx, msg.CommandId, p.StreamLogs)
+		})
 
 	default:
 		slog.Warn("agent: unknown command type", "type", fmt.Sprintf("%T", msg.Payload))
-		return nil
 	}
+	return nil
 }
 
-// startRuntime runs a call of the plane beside the other commands. It notes the
-// call before the next command is read, which may be the one giving it up.
-func (h *CommandHandler) startRuntime(ctx context.Context, cmdID string, cmd *agentpb.CmdRuntime) {
+// start runs a command beside the others. It notes the command before the next
+// one is read, which may be the one giving it up.
+func (h *CommandHandler) start(ctx context.Context, cmdID string, run func(context.Context)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if cmd.Method == remote.MethodCancel {
-		if cancel, ok := h.running[string(cmd.Args)]; ok {
-			cancel()
-		}
-		return
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	h.running[cmdID] = cancel
 	go func() {
@@ -129,8 +88,16 @@ func (h *CommandHandler) startRuntime(ctx context.Context, cmdID string, cmd *ag
 			h.mu.Unlock()
 			cancel()
 		}()
-		h.handleRuntime(ctx, cmdID, cmd)
+		run(ctx)
 	}()
+}
+
+func (h *CommandHandler) cancel(cmdID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if cancel, ok := h.running[cmdID]; ok {
+		cancel()
+	}
 }
 
 func (h *CommandHandler) handleRuntime(ctx context.Context, cmdID string, cmd *agentpb.CmdRuntime) {
@@ -141,419 +108,46 @@ func (h *CommandHandler) handleRuntime(ctx context.Context, cmdID string, cmd *a
 	} else {
 		result.Result = answer
 	}
-	if err := h.stream.Send(&agentpb.AgentMessage{
-		MessageId: uuid.New().String(),
-		Payload:   &agentpb.AgentMessage_RuntimeResult{RuntimeResult: result},
-	}); err != nil {
-		slog.Warn("agent: answer not sent", "method", cmd.Method, "error", err)
-	}
+	h.send(&agentpb.AgentMessage_RuntimeResult{RuntimeResult: result})
 }
 
-// ── Container commands ────────────────────────────────────────────────────────
-
-func (h *CommandHandler) handleListContainers(ctx context.Context, cmdID string) error {
-	containers, err := h.rt.ListContainers(ctx)
-	if err != nil {
-		return h.sendError(cmdID, "LIST_CONTAINERS_FAILED", err.Error())
-	}
-	return h.stream.Send(
-		&agentpb.AgentMessage{
-			MessageId: uuid.New().String(),
-			Payload: &agentpb.AgentMessage_ContainerList{
-				ContainerList: &agentpb.ContainerListResult{
-					CommandId:  cmdID,
-					Containers: containers,
-				},
-			},
-		},
-	)
-}
-
-func (h *CommandHandler) handleStartContainer(ctx context.Context, cmdID, containerID string) error {
-	if err := h.rt.StartContainer(ctx, containerID); err != nil {
-		return h.sendError(cmdID, "START_FAILED", err.Error())
-	}
-	return h.sendAck(cmdID, true, "")
-}
-
-func (h *CommandHandler) handleStopContainer(ctx context.Context, cmdID, containerID string, timeoutSec int32) error {
-	if err := h.rt.StopContainer(ctx, containerID, timeoutSec); err != nil {
-		return h.sendError(cmdID, "STOP_FAILED", err.Error())
-	}
-	return h.sendAck(cmdID, true, "")
-}
-
-func (h *CommandHandler) handleRestartContainer(ctx context.Context, cmdID, containerID string) error {
-	if err := h.rt.RestartContainer(ctx, containerID); err != nil {
-		return h.sendError(cmdID, "RESTART_FAILED", err.Error())
-	}
-	return h.sendAck(cmdID, true, "")
-}
-
-func (h *CommandHandler) handleRemoveContainer(ctx context.Context, cmdID, containerID string, force bool) error {
-	if err := h.rt.RemoveContainer(ctx, containerID, force); err != nil {
-		return h.sendError(cmdID, "REMOVE_FAILED", err.Error())
-	}
-	return h.sendAck(cmdID, true, "")
-}
-
-// ── Logs ──────────────────────────────────────────────────────────────────────
-
+// handleStreamLogs sends the lines of a container and says when there are no
+// more.
 func (h *CommandHandler) handleStreamLogs(ctx context.Context, cmdID string, cmd *agentpb.CmdStreamLogs) {
-	logCh, err := h.rt.StreamLogs(ctx, cmd.ContainerId, cmd.Follow, cmd.TailLines)
+	lines, err := h.rt.StreamLogs(ctx, cmd.ContainerId, cmd.Follow, cmd.TailLines)
 	if err != nil {
-		_ = h.sendError(cmdID, "LOGS_FAILED", err.Error())
+		h.send(&agentpb.AgentMessage_Error{Error: &agentpb.ErrorEvent{
+			CommandId: cmdID, Code: "LOGS_FAILED", Message: err.Error(),
+		}})
 		return
 	}
-	for line := range logCh {
-		_ = h.stream.Send(
-			&agentpb.AgentMessage{
-				MessageId: uuid.New().String(),
-				Payload: &agentpb.AgentMessage_ContainerLogs{
-					ContainerLogs: &agentpb.ContainerLogsResult{
-						CommandId:   cmdID,
-						ContainerId: cmd.ContainerId,
-						Line:        line.Text,
-						IsStderr:    line.IsStderr,
-						Timestamp:   time.Now().UnixMilli(),
-					},
-				},
-			},
-		)
+	for line := range lines {
+		h.send(&agentpb.AgentMessage_ContainerLogs{ContainerLogs: &agentpb.ContainerLogsResult{
+			CommandId:   cmdID,
+			ContainerId: cmd.ContainerId,
+			Line:        line.Text,
+			IsStderr:    line.IsStderr,
+			Timestamp:   time.Now().UnixMilli(),
+		}})
 	}
+	h.send(&agentpb.AgentMessage_CommandAck{CommandAck: &agentpb.CommandAck{CommandId: cmdID, Accepted: true}})
 }
 
-// ── Deploy ────────────────────────────────────────────────────────────────────
-
-func (h *CommandHandler) handleDeploy(ctx context.Context, cmdID string, cmd *agentpb.CmdDeploy) {
-	containerID, assignedPort, err := h.rt.Deploy(ctx, cmd)
-	if err != nil {
-		_ = h.stream.Send(&agentpb.AgentMessage{
-			MessageId: uuid.New().String(),
-			Payload: &agentpb.AgentMessage_DeployResult{
-				DeployResult: &agentpb.DeployResult{
-					CommandId: cmdID,
-					Success:   false,
-					Error:     err.Error(),
-				},
-			},
-		})
-		return
+// send puts the payload into a message. A broken connection shows up when the
+// next command is read, so it is only noted here.
+func (h *CommandHandler) send(payload any) {
+	msg := &agentpb.AgentMessage{MessageId: uuid.New().String()}
+	switch p := payload.(type) {
+	case *agentpb.AgentMessage_RuntimeResult:
+		msg.Payload = p
+	case *agentpb.AgentMessage_ContainerLogs:
+		msg.Payload = p
+	case *agentpb.AgentMessage_CommandAck:
+		msg.Payload = p
+	case *agentpb.AgentMessage_Error:
+		msg.Payload = p
 	}
-	_ = h.stream.Send(&agentpb.AgentMessage{
-		MessageId: uuid.New().String(),
-		Payload: &agentpb.AgentMessage_DeployResult{
-			DeployResult: &agentpb.DeployResult{
-				CommandId:    cmdID,
-				Success:      true,
-				ContainerId:  containerID,
-				AssignedPort: assignedPort,
-			},
-		},
-	})
-}
-
-// ── Self-Heal ─────────────────────────────────────────────────────────────────
-
-func (h *CommandHandler) handleHeal(ctx context.Context, cmdID string, cmd *agentpb.CmdHeal) {
-	slog.Info("agent: self-heal triggered", "service", cmd.ServiceName, "reason", cmd.Reason)
-
-	// Remove existing containers for this service
-	if err := h.rt.RemoveServiceContainers(ctx, cmd.ServiceName); err != nil {
-		slog.Warn("agent: heal — remove containers failed", "service", cmd.ServiceName, "error", err)
+	if err := h.stream.Send(msg); err != nil {
+		slog.Warn("agent: message not sent", "type", fmt.Sprintf("%T", payload), "error", err)
 	}
-
-	// Wait briefly before restart
-	time.Sleep(2 * time.Second)
-
-	containerID, assignedPort, err := h.rt.Recreate(ctx, cmd.Deploy)
-	if err != nil {
-		slog.Error("agent: self-heal failed", "service", cmd.ServiceName, "error", err)
-		_ = h.stream.Send(&agentpb.AgentMessage{
-			MessageId: uuid.New().String(),
-			Payload: &agentpb.AgentMessage_HealResult{
-				HealResult: &agentpb.HealResult{
-					CommandId: cmdID,
-					Success:   false,
-					Error:     err.Error(),
-				},
-			},
-		})
-		return
-	}
-
-	slog.Info("agent: self-heal complete", "service", cmd.ServiceName, "container", containerID)
-	_ = h.stream.Send(&agentpb.AgentMessage{
-		MessageId: uuid.New().String(),
-		Payload: &agentpb.AgentMessage_HealResult{
-			HealResult: &agentpb.HealResult{
-				CommandId:    cmdID,
-				Success:      true,
-				ContainerId:  containerID,
-				AssignedPort: assignedPort,
-			},
-		},
-	})
-}
-
-// ── Blue-Green ────────────────────────────────────────────────────────────────
-
-func (h *CommandHandler) handleBlueGreen(ctx context.Context, cmdID string, cmd *agentpb.CmdBlueGreen) {
-	slog.Info("agent: blue-green deploy", "service", cmd.ServiceName, "current_slot", cmd.CurrentSlot)
-
-	newSlot := "green"
-	if cmd.CurrentSlot == "green" {
-		newSlot = "blue"
-	}
-	newName := fmt.Sprintf("%s-%s", cmd.ServiceName, newSlot)
-
-	// Override service name in deploy spec to use slot name
-	deployCmd := cmd.Deploy
-	deployCmd.ServiceName = newName
-	deployCmd.Labels["tidefly.slot"] = newSlot
-
-	containerID, assignedPort, err := h.rt.Deploy(ctx, deployCmd)
-	if err != nil {
-		slog.Error("agent: blue-green deploy new slot failed", "service", cmd.ServiceName, "error", err)
-		_ = h.sendHealResult(cmdID, false, "", 0, err.Error())
-		return
-	}
-
-	// Wait for container to be running
-	if err := h.waitRunning(ctx, newName, 60*time.Second); err != nil {
-		_ = h.rt.RemoveContainer(ctx, containerID, true)
-		_ = h.sendHealResult(cmdID, false, "", 0, fmt.Sprintf("new container unhealthy: %s", err))
-		return
-	}
-
-	// No explicit route switch needed — Traefik pulls its config from the
-	// Plane's HTTP Provider and picks up the new slot (and its assigned
-	// port, reported below) automatically once the DB reflects it as active.
-
-	// Remove old containers
-	oldName := cmd.ServiceName
-	if cmd.CurrentSlot != "" {
-		oldName = fmt.Sprintf("%s-%s", cmd.ServiceName, cmd.CurrentSlot)
-	}
-	if err := h.rt.RemoveNamedContainer(ctx, oldName); err != nil {
-		slog.Warn("agent: blue-green remove old container failed", "name", oldName, "error", err)
-	}
-
-	slog.Info("agent: blue-green complete", "service", cmd.ServiceName, "active_slot", newSlot)
-	_ = h.sendHealResult(cmdID, true, containerID, assignedPort, "")
-}
-
-// ── Rolling Update ────────────────────────────────────────────────────────────
-
-func (h *CommandHandler) handleRollingUpdate(ctx context.Context, cmdID string, cmd *agentpb.CmdRollingUpdate) {
-	slog.Info("agent: rolling update", "service", cmd.ServiceName, "replicas", cmd.Replicas)
-
-	containers, err := h.rt.ListServiceContainers(ctx, cmd.ServiceName)
-	if err != nil {
-		_ = h.sendScaleResult(cmdID, false, 0, nil, err.Error())
-		return
-	}
-
-	// Nothing is removed for an image that cannot be had.
-	if err := h.rt.Refresh(ctx, cmd.Deploy.Image); err != nil {
-		_ = h.sendScaleResult(cmdID, false, 0, nil, err.Error())
-		return
-	}
-
-	updated := 0
-	var assignedPorts []int32
-	for _, ct := range containers {
-		// Stop old
-		_ = h.rt.StopContainer(ctx, ct.Id, 10)
-		_ = h.rt.RemoveContainer(ctx, ct.Id, true)
-
-		// Deploy new
-		deployCmd := cmd.Deploy
-		if len(containers) > 1 {
-			deployCmd.ServiceName = fmt.Sprintf("%s-%d", cmd.ServiceName, updated+1)
-		}
-		_, assignedPort, err := h.rt.Recreate(ctx, deployCmd)
-		if err != nil {
-			slog.Error("agent: rolling update failed", "service", cmd.ServiceName, "error", err)
-			_ = h.sendScaleResult(cmdID, false, int32(updated), assignedPorts, err.Error())
-			return
-		}
-		assignedPorts = append(assignedPorts, assignedPort)
-		updated++
-		time.Sleep(2 * time.Second)
-	}
-
-	// Scale up if needed
-	for updated < int(cmd.Replicas) {
-		deployCmd := cmd.Deploy
-		deployCmd.ServiceName = fmt.Sprintf("%s-%d", cmd.ServiceName, updated+1)
-		_, assignedPort, err := h.rt.Recreate(ctx, deployCmd)
-		if err != nil {
-			_ = h.sendScaleResult(cmdID, false, int32(updated), assignedPorts, err.Error())
-			return
-		}
-		assignedPorts = append(assignedPorts, assignedPort)
-		updated++
-	}
-
-	slog.Info("agent: rolling update complete", "service", cmd.ServiceName, "replicas", updated)
-	_ = h.sendScaleResult(cmdID, true, int32(updated), assignedPorts, "")
-}
-
-// ── Autoscale ─────────────────────────────────────────────────────────────────
-
-func (h *CommandHandler) handleAutoscale(ctx context.Context, cmdID string, cmd *agentpb.CmdAutoscale) {
-	slog.Info("agent: autoscale", "service", cmd.ServiceName,
-		"current", cmd.CurrentReplicas, "target", cmd.TargetReplicas)
-
-	current := int(cmd.CurrentReplicas)
-	target := int(cmd.TargetReplicas)
-	var assignedPorts []int32
-
-	if target > current {
-		// Scale up
-		for i := current + 1; i <= target; i++ {
-			deployCmd := cmd.Deploy
-			deployCmd.ServiceName = fmt.Sprintf("%s-%d", cmd.ServiceName, i)
-			deployCmd.Labels["tidefly.replica"] = fmt.Sprintf("%d", i)
-			_, assignedPort, err := h.rt.Recreate(ctx, deployCmd)
-			if err != nil {
-				slog.Error("agent: autoscale up failed", "service", cmd.ServiceName, "replica", i, "error", err)
-				_ = h.sendScaleResult(cmdID, false, int32(i-1), assignedPorts, err.Error())
-				return
-			}
-			assignedPorts = append(assignedPorts, assignedPort)
-			slog.Info("agent: scaled up", "service", cmd.ServiceName, "replica", i, "port", assignedPort)
-		}
-	} else if target < current {
-		// Scale down — remove highest numbered replicas first
-		containers, err := h.rt.ListServiceContainers(ctx, cmd.ServiceName)
-		if err != nil {
-			_ = h.sendScaleResult(cmdID, false, cmd.CurrentReplicas, nil, err.Error())
-			return
-		}
-		toRemove := current - target
-		removed := 0
-		for i := len(containers) - 1; i >= 0 && removed < toRemove; i-- {
-			ct := containers[i]
-			if ct.Name == cmd.ServiceName {
-				continue // never remove the primary container
-			}
-			_ = h.rt.StopContainer(ctx, ct.Id, 10)
-			_ = h.rt.RemoveContainer(ctx, ct.Id, true)
-			removed++
-			slog.Info("agent: scaled down", "service", cmd.ServiceName, "removed", ct.Name)
-		}
-	}
-
-	_ = h.sendScaleResult(cmdID, true, cmd.TargetReplicas, assignedPorts, "")
-}
-
-// ── Metrics ───────────────────────────────────────────────────────────────────
-
-func (h *CommandHandler) handleCollectMetrics(_ context.Context, cmdID string) error {
-	m, err := CollectMetrics()
-	if err != nil {
-		return h.sendError(cmdID, "METRICS_FAILED", err.Error())
-	}
-	return h.stream.Send(
-		&agentpb.AgentMessage{
-			MessageId: uuid.New().String(),
-			Payload: &agentpb.AgentMessage_Metrics{
-				Metrics: &agentpb.MetricsResult{
-					CommandId:   cmdID,
-					CpuPercent:  m.CPUPercent,
-					MemUsedMb:   m.MemUsedMB,
-					MemTotalMb:  m.MemTotalMB,
-					DiskUsedGb:  m.DiskUsedGB,
-					DiskTotalGb: m.DiskTotalGB,
-					NetRxMb:     m.NetRxMB,
-					NetTxMb:     m.NetTxMB,
-				},
-			},
-		},
-	)
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-func (h *CommandHandler) waitRunning(ctx context.Context, containerName string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		containers, err := h.rt.ListContainers(ctx)
-		if err != nil {
-			return err
-		}
-		for _, ct := range containers {
-			if ct.Name == containerName && ct.State == "running" {
-				return nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
-	}
-	return fmt.Errorf("container %q did not become running within %s", containerName, timeout)
-}
-
-func (h *CommandHandler) sendHealResult(cmdID string, success bool, containerID string, assignedPort int32, errMsg string) error {
-	return h.stream.Send(&agentpb.AgentMessage{
-		MessageId: uuid.New().String(),
-		Payload: &agentpb.AgentMessage_HealResult{
-			HealResult: &agentpb.HealResult{
-				CommandId:    cmdID,
-				Success:      success,
-				ContainerId:  containerID,
-				AssignedPort: assignedPort,
-				Error:        errMsg,
-			},
-		},
-	})
-}
-
-func (h *CommandHandler) sendScaleResult(cmdID string, success bool, replicas int32, assignedPorts []int32, errMsg string) error {
-	return h.stream.Send(&agentpb.AgentMessage{
-		MessageId: uuid.New().String(),
-		Payload: &agentpb.AgentMessage_ScaleResult{
-			ScaleResult: &agentpb.ScaleResult{
-				CommandId:     cmdID,
-				Success:       success,
-				Replicas:      replicas,
-				AssignedPorts: assignedPorts,
-				Error:         errMsg,
-			},
-		},
-	})
-}
-
-func (h *CommandHandler) sendAck(cmdID string, accepted bool, reason string) error {
-	return h.stream.Send(
-		&agentpb.AgentMessage{
-			MessageId: uuid.New().String(),
-			Payload: &agentpb.AgentMessage_CommandAck{
-				CommandAck: &agentpb.CommandAck{
-					CommandId: cmdID,
-					Accepted:  accepted,
-					Reason:    reason,
-				},
-			},
-		},
-	)
-}
-
-func (h *CommandHandler) sendError(cmdID, code, message string) error {
-	return h.stream.Send(
-		&agentpb.AgentMessage{
-			MessageId: uuid.New().String(),
-			Payload: &agentpb.AgentMessage_Error{
-				Error: &agentpb.ErrorEvent{
-					CommandId: cmdID,
-					Code:      code,
-					Message:   message,
-				},
-			},
-		},
-	)
 }

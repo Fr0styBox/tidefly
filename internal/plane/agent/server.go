@@ -276,25 +276,10 @@ func (s *Server) handleMessage(
 		})
 
 	case *proto.AgentMessage_CommandAck:
-		conn.resolveAck(p.CommandAck.CommandId, p.CommandAck.Accepted, p.CommandAck.Reason)
-
-	case *proto.AgentMessage_ContainerList:
-		conn.resolveResult(p.ContainerList.CommandId, p.ContainerList)
+		conn.EndLog(p.CommandAck.CommandId, "")
 
 	case *proto.AgentMessage_ContainerLogs:
-		conn.pushLog(p.ContainerLogs)
-
-	case *proto.AgentMessage_Metrics:
-		conn.resolveResult(p.Metrics.CommandId, p.Metrics)
-
-	case *proto.AgentMessage_DeployResult:
-		conn.resolveResult(p.DeployResult.CommandId, p.DeployResult)
-
-	case *proto.AgentMessage_HealResult:
-		conn.resolveResult(p.HealResult.CommandId, p.HealResult)
-
-	case *proto.AgentMessage_ScaleResult:
-		conn.resolveResult(p.ScaleResult.CommandId, p.ScaleResult)
+		conn.PushLog(p.ContainerLogs)
 
 	case *proto.AgentMessage_RuntimeResult:
 		conn.resolveResult(p.RuntimeResult.CommandId, p.RuntimeResult)
@@ -306,7 +291,7 @@ func (s *Server) handleMessage(
 			"code", p.Error.Code,
 			"message", p.Error.Message,
 		)
-		conn.resolveAck(p.Error.CommandId, false, p.Error.Message)
+		conn.EndLog(p.Error.CommandId, p.Error.Message)
 	}
 }
 

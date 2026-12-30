@@ -235,7 +235,7 @@ func (a *Agent) connect(ctx context.Context) error {
 	// A call whose answer cannot reach the plane anymore is given up.
 	calls, cancel := context.WithCancel(ctx)
 	defer cancel()
-	handler := NewCommandHandler(a.cfg, stream, a.rt)
+	handler := NewCommandHandler(stream, a.rt)
 	defer handler.Close()
 	for {
 		msg, err := stream.Recv()
@@ -344,7 +344,7 @@ func grpcToHTTP(grpcEndpoint string) string {
 }
 
 func (a *Agent) countContainers(ctx context.Context) int {
-	containers, err := a.rt.ListContainers(ctx)
+	containers, err := a.rt.rt.ListContainers(ctx, true)
 	if err != nil {
 		return 0
 	}

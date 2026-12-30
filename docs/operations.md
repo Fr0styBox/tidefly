@@ -207,7 +207,7 @@ deploy still unfinished after 20 minutes is marked as failed at the next health 
 
 With `scaling.autoscaling.enabled`, a service runs between `min` and `max` containers; `replicas` does
 not apply. It scales by the chosen `metric`, `cpu` or `memory`, against `target` percent. `requests`
-is not measured yet, so nothing scales by it. Services on workers are not autoscaled.
+is not measured yet, so nothing scales by it.
 
 Earlier versions checked this about once a day, so after upgrading, services with autoscaling turned
 on start to scale. Check those that use a volume before you upgrade:

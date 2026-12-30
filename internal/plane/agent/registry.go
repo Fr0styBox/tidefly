@@ -10,8 +10,6 @@ import (
 	"google.golang.org/grpc/keepalive"
 )
 
-const commandTimeout = 30 * time.Second
-
 // WorkerConn represents an active worker connection.
 // It holds the stream and pending command futures.
 type WorkerConn struct {
@@ -39,14 +37,6 @@ func newWorkerConn(workerID string, stream proto.AgentService_ConnectServer) *Wo
 		pending:  make(map[string]*pendingCmd),
 		logs:     make(map[string]chan *proto.ContainerLogsResult),
 	}
-}
-
-// Send sends a command to the worker and waits for a result.
-// Returns the result or an error if the worker doesn't respond within timeout.
-func (c *WorkerConn) Send(msg *proto.PlaneMessage) (any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-	defer cancel()
-	return c.await(ctx, msg)
 }
 
 // await sends a command and waits for its result as long as ctx allows.
@@ -89,41 +79,6 @@ func (c *WorkerConn) SendNoWait(msg *proto.PlaneMessage) error {
 	return c.stream.Send(msg)
 }
 
-// StreamLogs opens a log channel for a command and returns it.
-// Caller must close the returned channel when done.
-func (c *WorkerConn) StreamLogs(commandID string) chan *proto.ContainerLogsResult {
-	ch := make(chan *proto.ContainerLogsResult, 100)
-	c.mu.Lock()
-	c.logs[commandID] = ch
-	c.mu.Unlock()
-	return ch
-}
-
-// CloseLogStream removes and closes a log channel.
-func (c *WorkerConn) CloseLogStream(commandID string) {
-	c.mu.Lock()
-	if ch, ok := c.logs[commandID]; ok {
-		close(ch)
-		delete(c.logs, commandID)
-	}
-	c.mu.Unlock()
-}
-
-// resolveAck resolves a pending command with an ack (no result payload).
-func (c *WorkerConn) resolveAck(commandID string, accepted bool, reason string) {
-	c.mu.Lock()
-	p, ok := c.pending[commandID]
-	c.mu.Unlock()
-	if !ok {
-		return
-	}
-	if accepted {
-		p.result <- struct{}{}
-	} else {
-		p.err <- fmt.Errorf("worker rejected command: %s", reason)
-	}
-}
-
 // resolveResult resolves a pending command with a typed result.
 func (c *WorkerConn) resolveResult(commandID string, result any) {
 	c.mu.Lock()
@@ -133,21 +88,6 @@ func (c *WorkerConn) resolveResult(commandID string, result any) {
 		return
 	}
 	p.result <- result
-}
-
-// pushLog forwards a log line to the appropriate log channel.
-func (c *WorkerConn) pushLog(log *proto.ContainerLogsResult) {
-	c.mu.Lock()
-	ch, ok := c.logs[log.CommandId]
-	c.mu.Unlock()
-	if !ok {
-		return
-	}
-	select {
-	case ch <- log:
-	default:
-		// channel full — drop line (backpressure)
-	}
 }
 
 // ── Registry ──────────────────────────────────────────────────────────────────
@@ -171,7 +111,7 @@ func (r *Registry) Register(workerID string, stream proto.AgentService_ConnectSe
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if old, ok := r.workers[workerID]; ok {
-		close(old.done)
+		old.close()
 	}
 	r.workers[workerID] = conn
 	return conn
@@ -185,7 +125,7 @@ func (r *Registry) Unregister(conn *WorkerConn) bool {
 	if r.workers[conn.workerID] != conn {
 		return false
 	}
-	close(conn.done)
+	conn.close()
 	delete(r.workers, conn.workerID)
 	return true
 }
@@ -209,17 +149,6 @@ func (r *Registry) Get(workerID string) (*WorkerConn, bool) {
 func (r *Registry) IsConnected(workerID string) bool {
 	_, ok := r.Get(workerID)
 	return ok
-}
-
-// ConnectedWorkers returns all currently connected worker IDs.
-func (r *Registry) ConnectedWorkers() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	ids := make([]string, 0, len(r.workers))
-	for id := range r.workers {
-		ids = append(ids, id)
-	}
-	return ids
 }
 
 // ── keepalive config ──────────────────────────────────────────────────────────

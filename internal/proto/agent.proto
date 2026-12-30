@@ -26,16 +26,14 @@ message AgentMessage {
   string message_id = 1;
   string worker_id = 2;
 
+  reserved 13, 15 to 18;
+  reserved "container_list", "metrics", "deploy_result", "heal_result", "scale_result";
+
   oneof payload {
     AgentHello hello = 10;
     AgentHeartbeat heartbeat = 11;
     CommandAck command_ack = 12;
-    ContainerListResult container_list = 13;
     ContainerLogsResult container_logs = 14;
-    MetricsResult metrics = 15;
-    DeployResult deploy_result = 16;
-    HealResult heal_result = 17;
-    ScaleResult scale_result = 18;
     RuntimeResult runtime_result = 19;
     ErrorEvent error = 99;
   }
@@ -72,70 +70,12 @@ message CommandAck {
   string reason = 3;
 }
 
-message ContainerListResult {
-  string command_id = 1;
-  repeated Container containers = 2;
-}
-
-message Container {
-  string id = 1;
-  string name = 2;
-  string image = 3;
-  string status = 4;
-  string state = 5;
-  int64 created = 6;
-  map<string, string> labels = 7;
-  repeated PortBinding ports = 8;
-}
-
-message PortBinding {
-  string host_ip = 1;
-  int32 host_port = 2;
-  int32 container_port = 3;
-  string protocol = 4;
-}
-
 message ContainerLogsResult {
   string command_id = 1;
   string container_id = 2;
   string line = 3;
   bool is_stderr = 4;
   int64 timestamp = 5;
-}
-
-message MetricsResult {
-  string command_id = 1;
-  double cpu_percent = 2;
-  double mem_used_mb = 3;
-  double mem_total_mb = 4;
-  double disk_used_gb = 5;
-  double disk_total_gb = 6;
-  double net_rx_mb = 7;
-  double net_tx_mb = 8;
-}
-
-message DeployResult {
-  string command_id = 1;
-  bool success = 2;
-  string container_id = 3;
-  string error = 4;
-  int32 assigned_port = 5; // host port Docker bound the exposed container port to
-}
-
-message HealResult {
-  string command_id = 1;
-  bool success = 2;
-  string container_id = 3;
-  string error = 4;
-  int32 assigned_port = 5;
-}
-
-message ScaleResult {
-  string command_id = 1;
-  bool success = 2;
-  int32 replicas = 3; // actual replica count after scale
-  string error = 4;
-  repeated int32 assigned_ports = 5; // one per replica, in order
 }
 
 message ErrorEvent {
@@ -150,44 +90,16 @@ message PlaneMessage {
   string command_id = 1;
   string worker_id = 2;
 
+  reserved 10 to 14, 16 to 23;
+  reserved "list_containers", "start_container", "stop_container", "restart_container",
+      "remove_container", "deploy", "collect_metrics", "register_route", "remove_route", "heal",
+      "blue_green", "rolling_update", "autoscale";
+
   oneof payload {
-    CmdListContainers list_containers = 10;
-    CmdStartContainer start_container = 11;
-    CmdStopContainer stop_container = 12;
-    CmdRestartContainer restart_container = 13;
-    CmdRemoveContainer remove_container = 14;
     CmdStreamLogs stream_logs = 15;
-    CmdDeploy deploy = 16;
-    CmdCollectMetrics collect_metrics = 17;
-    CmdRegisterRoute register_route = 18;
-    CmdRemoveRoute remove_route = 19;
-    CmdHeal heal = 20;
-    CmdBlueGreen blue_green = 21;
-    CmdRollingUpdate rolling_update = 22;
-    CmdAutoscale autoscale = 23;
     CmdRuntime runtime = 24;
     PlaneAck ack = 99;
   }
-}
-
-message CmdListContainers {}
-
-message CmdStartContainer {
-  string container_id = 1;
-}
-
-message CmdStopContainer {
-  string container_id = 1;
-  int32 timeout_sec = 2;
-}
-
-message CmdRestartContainer {
-  string container_id = 1;
-}
-
-message CmdRemoveContainer {
-  string container_id = 1;
-  bool force = 2;
 }
 
 message CmdStreamLogs {
@@ -196,99 +108,10 @@ message CmdStreamLogs {
   int32 tail_lines = 3;
 }
 
-message CmdDeploy {
-  string project_id = 1;
-  string service_name = 2;
-  string image = 3;
-  repeated string env = 4;
-  repeated PortSpec ports = 5;
-  map<string, string> labels = 6;
-  ResourceLimits limits = 7;
-  repeated VolumeMount volumes = 8;
-  string network = 9;
-  repeated string command = 10;
-  Healthcheck healthcheck = 11;
-  string restart_policy = 12;
-}
-
-message Healthcheck {
-  repeated string test = 1;
-  int64 interval_ms = 2;
-  int64 timeout_ms = 3;
-  int32 retries = 4;
-  int64 start_period_ms = 5;
-}
-
-// CmdHeal restarts a service from scratch using the stored manifest.
-// The agent removes all containers matching the service label and redeploys.
-message CmdHeal {
-  string service_name = 1;
-  string reason = 2;        // "die" | "oom" | "kill" | "healthcheck"
-  CmdDeploy deploy = 3;     // full deploy spec to recreate the container
-}
-
-// CmdBlueGreen performs a zero-downtime deploy on the worker.
-// 1. Deploy new container in inactive slot
-// 2. Wait for healthy
-// 3. Switch Traefik route
-// 4. Remove old container
-message CmdBlueGreen {
-  string service_name = 1;
-  string current_slot = 2;  // "blue" | "green" | "" (first deploy)
-  CmdDeploy deploy = 3;     // deploy spec for the new slot
-  string domain = 4;        // domain to switch route on
-  int32 port = 5;           // container port for new upstream
-  bool tls = 6;
-}
-
-// CmdRollingUpdate replaces containers one by one.
-message CmdRollingUpdate {
-  string service_name = 1;
-  CmdDeploy deploy = 2;     // new deploy spec
-  int32 replicas = 3;       // total desired replicas
-}
-
-// CmdAutoscale adjusts the replica count on the worker.
-message CmdAutoscale {
-  string service_name = 1;
-  CmdDeploy deploy = 2;     // deploy spec (for scale-up new containers)
-  int32 current_replicas = 3;
-  int32 target_replicas = 4; // positive = scale up, lower = scale down
-}
-
 // CmdRuntime calls a method of the container runtime of the worker.
 message CmdRuntime {
   string method = 1;
   bytes args = 2;            // JSON
-}
-
-message CmdCollectMetrics {}
-
-message CmdRegisterRoute {
-  string upstream = 1;
-  string domain = 2;
-  bool tls = 3;
-}
-
-message CmdRemoveRoute {
-  string domain = 1;
-}
-
-message PortSpec {
-  int32 container_port = 1;
-  int32 host_port = 2;
-  string protocol = 3;
-}
-
-message ResourceLimits {
-  int64 memory_bytes = 1;
-  double cpu_shares = 2;
-}
-
-message VolumeMount {
-  string source = 1;
-  string target = 2;
-  bool read_only = 3;
 }
 
 message PlaneAck {

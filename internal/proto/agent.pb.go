@@ -126,12 +126,7 @@ type AgentMessage struct {
 	//	*AgentMessage_Hello
 	//	*AgentMessage_Heartbeat
 	//	*AgentMessage_CommandAck
-	//	*AgentMessage_ContainerList
 	//	*AgentMessage_ContainerLogs
-	//	*AgentMessage_Metrics
-	//	*AgentMessage_DeployResult
-	//	*AgentMessage_HealResult
-	//	*AgentMessage_ScaleResult
 	//	*AgentMessage_RuntimeResult
 	//	*AgentMessage_Error
 	Payload       isAgentMessage_Payload `protobuf_oneof:"payload"`
@@ -217,55 +212,10 @@ func (x *AgentMessage) GetCommandAck() *CommandAck {
 	return nil
 }
 
-func (x *AgentMessage) GetContainerList() *ContainerListResult {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentMessage_ContainerList); ok {
-			return x.ContainerList
-		}
-	}
-	return nil
-}
-
 func (x *AgentMessage) GetContainerLogs() *ContainerLogsResult {
 	if x != nil {
 		if x, ok := x.Payload.(*AgentMessage_ContainerLogs); ok {
 			return x.ContainerLogs
-		}
-	}
-	return nil
-}
-
-func (x *AgentMessage) GetMetrics() *MetricsResult {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentMessage_Metrics); ok {
-			return x.Metrics
-		}
-	}
-	return nil
-}
-
-func (x *AgentMessage) GetDeployResult() *DeployResult {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentMessage_DeployResult); ok {
-			return x.DeployResult
-		}
-	}
-	return nil
-}
-
-func (x *AgentMessage) GetHealResult() *HealResult {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentMessage_HealResult); ok {
-			return x.HealResult
-		}
-	}
-	return nil
-}
-
-func (x *AgentMessage) GetScaleResult() *ScaleResult {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentMessage_ScaleResult); ok {
-			return x.ScaleResult
 		}
 	}
 	return nil
@@ -305,28 +255,8 @@ type AgentMessage_CommandAck struct {
 	CommandAck *CommandAck `protobuf:"bytes,12,opt,name=command_ack,json=commandAck,proto3,oneof"`
 }
 
-type AgentMessage_ContainerList struct {
-	ContainerList *ContainerListResult `protobuf:"bytes,13,opt,name=container_list,json=containerList,proto3,oneof"`
-}
-
 type AgentMessage_ContainerLogs struct {
 	ContainerLogs *ContainerLogsResult `protobuf:"bytes,14,opt,name=container_logs,json=containerLogs,proto3,oneof"`
-}
-
-type AgentMessage_Metrics struct {
-	Metrics *MetricsResult `protobuf:"bytes,15,opt,name=metrics,proto3,oneof"`
-}
-
-type AgentMessage_DeployResult struct {
-	DeployResult *DeployResult `protobuf:"bytes,16,opt,name=deploy_result,json=deployResult,proto3,oneof"`
-}
-
-type AgentMessage_HealResult struct {
-	HealResult *HealResult `protobuf:"bytes,17,opt,name=heal_result,json=healResult,proto3,oneof"`
-}
-
-type AgentMessage_ScaleResult struct {
-	ScaleResult *ScaleResult `protobuf:"bytes,18,opt,name=scale_result,json=scaleResult,proto3,oneof"`
 }
 
 type AgentMessage_RuntimeResult struct {
@@ -343,17 +273,7 @@ func (*AgentMessage_Heartbeat) isAgentMessage_Payload() {}
 
 func (*AgentMessage_CommandAck) isAgentMessage_Payload() {}
 
-func (*AgentMessage_ContainerList) isAgentMessage_Payload() {}
-
 func (*AgentMessage_ContainerLogs) isAgentMessage_Payload() {}
-
-func (*AgentMessage_Metrics) isAgentMessage_Payload() {}
-
-func (*AgentMessage_DeployResult) isAgentMessage_Payload() {}
-
-func (*AgentMessage_HealResult) isAgentMessage_Payload() {}
-
-func (*AgentMessage_ScaleResult) isAgentMessage_Payload() {}
 
 func (*AgentMessage_RuntimeResult) isAgentMessage_Payload() {}
 
@@ -648,226 +568,6 @@ func (x *CommandAck) GetReason() string {
 	return ""
 }
 
-type ContainerListResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	Containers    []*Container           `protobuf:"bytes,2,rep,name=containers,proto3" json:"containers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ContainerListResult) Reset() {
-	*x = ContainerListResult{}
-	mi := &file_agent_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ContainerListResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ContainerListResult) ProtoMessage() {}
-
-func (x *ContainerListResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ContainerListResult.ProtoReflect.Descriptor instead.
-func (*ContainerListResult) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *ContainerListResult) GetCommandId() string {
-	if x != nil {
-		return x.CommandId
-	}
-	return ""
-}
-
-func (x *ContainerListResult) GetContainers() []*Container {
-	if x != nil {
-		return x.Containers
-	}
-	return nil
-}
-
-type Container struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Image         string                 `protobuf:"bytes,3,opt,name=image,proto3" json:"image,omitempty"`
-	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
-	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
-	Created       int64                  `protobuf:"varint,6,opt,name=created,proto3" json:"created,omitempty"`
-	Labels        map[string]string      `protobuf:"bytes,7,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Ports         []*PortBinding         `protobuf:"bytes,8,rep,name=ports,proto3" json:"ports,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Container) Reset() {
-	*x = Container{}
-	mi := &file_agent_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Container) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Container) ProtoMessage() {}
-
-func (x *Container) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Container.ProtoReflect.Descriptor instead.
-func (*Container) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *Container) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *Container) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *Container) GetImage() string {
-	if x != nil {
-		return x.Image
-	}
-	return ""
-}
-
-func (x *Container) GetStatus() string {
-	if x != nil {
-		return x.Status
-	}
-	return ""
-}
-
-func (x *Container) GetState() string {
-	if x != nil {
-		return x.State
-	}
-	return ""
-}
-
-func (x *Container) GetCreated() int64 {
-	if x != nil {
-		return x.Created
-	}
-	return 0
-}
-
-func (x *Container) GetLabels() map[string]string {
-	if x != nil {
-		return x.Labels
-	}
-	return nil
-}
-
-func (x *Container) GetPorts() []*PortBinding {
-	if x != nil {
-		return x.Ports
-	}
-	return nil
-}
-
-type PortBinding struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	HostIp        string                 `protobuf:"bytes,1,opt,name=host_ip,json=hostIp,proto3" json:"host_ip,omitempty"`
-	HostPort      int32                  `protobuf:"varint,2,opt,name=host_port,json=hostPort,proto3" json:"host_port,omitempty"`
-	ContainerPort int32                  `protobuf:"varint,3,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"`
-	Protocol      string                 `protobuf:"bytes,4,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PortBinding) Reset() {
-	*x = PortBinding{}
-	mi := &file_agent_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PortBinding) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PortBinding) ProtoMessage() {}
-
-func (x *PortBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PortBinding.ProtoReflect.Descriptor instead.
-func (*PortBinding) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *PortBinding) GetHostIp() string {
-	if x != nil {
-		return x.HostIp
-	}
-	return ""
-}
-
-func (x *PortBinding) GetHostPort() int32 {
-	if x != nil {
-		return x.HostPort
-	}
-	return 0
-}
-
-func (x *PortBinding) GetContainerPort() int32 {
-	if x != nil {
-		return x.ContainerPort
-	}
-	return 0
-}
-
-func (x *PortBinding) GetProtocol() string {
-	if x != nil {
-		return x.Protocol
-	}
-	return ""
-}
-
 type ContainerLogsResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
@@ -881,7 +581,7 @@ type ContainerLogsResult struct {
 
 func (x *ContainerLogsResult) Reset() {
 	*x = ContainerLogsResult{}
-	mi := &file_agent_proto_msgTypes[10]
+	mi := &file_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -893,7 +593,7 @@ func (x *ContainerLogsResult) String() string {
 func (*ContainerLogsResult) ProtoMessage() {}
 
 func (x *ContainerLogsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[10]
+	mi := &file_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -906,7 +606,7 @@ func (x *ContainerLogsResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContainerLogsResult.ProtoReflect.Descriptor instead.
 func (*ContainerLogsResult) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ContainerLogsResult) GetCommandId() string {
@@ -944,334 +644,6 @@ func (x *ContainerLogsResult) GetTimestamp() int64 {
 	return 0
 }
 
-type MetricsResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	CpuPercent    float64                `protobuf:"fixed64,2,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
-	MemUsedMb     float64                `protobuf:"fixed64,3,opt,name=mem_used_mb,json=memUsedMb,proto3" json:"mem_used_mb,omitempty"`
-	MemTotalMb    float64                `protobuf:"fixed64,4,opt,name=mem_total_mb,json=memTotalMb,proto3" json:"mem_total_mb,omitempty"`
-	DiskUsedGb    float64                `protobuf:"fixed64,5,opt,name=disk_used_gb,json=diskUsedGb,proto3" json:"disk_used_gb,omitempty"`
-	DiskTotalGb   float64                `protobuf:"fixed64,6,opt,name=disk_total_gb,json=diskTotalGb,proto3" json:"disk_total_gb,omitempty"`
-	NetRxMb       float64                `protobuf:"fixed64,7,opt,name=net_rx_mb,json=netRxMb,proto3" json:"net_rx_mb,omitempty"`
-	NetTxMb       float64                `protobuf:"fixed64,8,opt,name=net_tx_mb,json=netTxMb,proto3" json:"net_tx_mb,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *MetricsResult) Reset() {
-	*x = MetricsResult{}
-	mi := &file_agent_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *MetricsResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*MetricsResult) ProtoMessage() {}
-
-func (x *MetricsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use MetricsResult.ProtoReflect.Descriptor instead.
-func (*MetricsResult) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *MetricsResult) GetCommandId() string {
-	if x != nil {
-		return x.CommandId
-	}
-	return ""
-}
-
-func (x *MetricsResult) GetCpuPercent() float64 {
-	if x != nil {
-		return x.CpuPercent
-	}
-	return 0
-}
-
-func (x *MetricsResult) GetMemUsedMb() float64 {
-	if x != nil {
-		return x.MemUsedMb
-	}
-	return 0
-}
-
-func (x *MetricsResult) GetMemTotalMb() float64 {
-	if x != nil {
-		return x.MemTotalMb
-	}
-	return 0
-}
-
-func (x *MetricsResult) GetDiskUsedGb() float64 {
-	if x != nil {
-		return x.DiskUsedGb
-	}
-	return 0
-}
-
-func (x *MetricsResult) GetDiskTotalGb() float64 {
-	if x != nil {
-		return x.DiskTotalGb
-	}
-	return 0
-}
-
-func (x *MetricsResult) GetNetRxMb() float64 {
-	if x != nil {
-		return x.NetRxMb
-	}
-	return 0
-}
-
-func (x *MetricsResult) GetNetTxMb() float64 {
-	if x != nil {
-		return x.NetTxMb
-	}
-	return 0
-}
-
-type DeployResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	Success       bool                   `protobuf:"varint,2,opt,name=success,proto3" json:"success,omitempty"`
-	ContainerId   string                 `protobuf:"bytes,3,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
-	AssignedPort  int32                  `protobuf:"varint,5,opt,name=assigned_port,json=assignedPort,proto3" json:"assigned_port,omitempty"` // host port Docker bound the exposed container port to
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DeployResult) Reset() {
-	*x = DeployResult{}
-	mi := &file_agent_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DeployResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DeployResult) ProtoMessage() {}
-
-func (x *DeployResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DeployResult.ProtoReflect.Descriptor instead.
-func (*DeployResult) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *DeployResult) GetCommandId() string {
-	if x != nil {
-		return x.CommandId
-	}
-	return ""
-}
-
-func (x *DeployResult) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
-}
-
-func (x *DeployResult) GetContainerId() string {
-	if x != nil {
-		return x.ContainerId
-	}
-	return ""
-}
-
-func (x *DeployResult) GetError() string {
-	if x != nil {
-		return x.Error
-	}
-	return ""
-}
-
-func (x *DeployResult) GetAssignedPort() int32 {
-	if x != nil {
-		return x.AssignedPort
-	}
-	return 0
-}
-
-type HealResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	Success       bool                   `protobuf:"varint,2,opt,name=success,proto3" json:"success,omitempty"`
-	ContainerId   string                 `protobuf:"bytes,3,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
-	AssignedPort  int32                  `protobuf:"varint,5,opt,name=assigned_port,json=assignedPort,proto3" json:"assigned_port,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HealResult) Reset() {
-	*x = HealResult{}
-	mi := &file_agent_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HealResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HealResult) ProtoMessage() {}
-
-func (x *HealResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HealResult.ProtoReflect.Descriptor instead.
-func (*HealResult) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{13}
-}
-
-func (x *HealResult) GetCommandId() string {
-	if x != nil {
-		return x.CommandId
-	}
-	return ""
-}
-
-func (x *HealResult) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
-}
-
-func (x *HealResult) GetContainerId() string {
-	if x != nil {
-		return x.ContainerId
-	}
-	return ""
-}
-
-func (x *HealResult) GetError() string {
-	if x != nil {
-		return x.Error
-	}
-	return ""
-}
-
-func (x *HealResult) GetAssignedPort() int32 {
-	if x != nil {
-		return x.AssignedPort
-	}
-	return 0
-}
-
-type ScaleResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	Success       bool                   `protobuf:"varint,2,opt,name=success,proto3" json:"success,omitempty"`
-	Replicas      int32                  `protobuf:"varint,3,opt,name=replicas,proto3" json:"replicas,omitempty"` // actual replica count after scale
-	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
-	AssignedPorts []int32                `protobuf:"varint,5,rep,packed,name=assigned_ports,json=assignedPorts,proto3" json:"assigned_ports,omitempty"` // one per replica, in order
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ScaleResult) Reset() {
-	*x = ScaleResult{}
-	mi := &file_agent_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ScaleResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ScaleResult) ProtoMessage() {}
-
-func (x *ScaleResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ScaleResult.ProtoReflect.Descriptor instead.
-func (*ScaleResult) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *ScaleResult) GetCommandId() string {
-	if x != nil {
-		return x.CommandId
-	}
-	return ""
-}
-
-func (x *ScaleResult) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
-}
-
-func (x *ScaleResult) GetReplicas() int32 {
-	if x != nil {
-		return x.Replicas
-	}
-	return 0
-}
-
-func (x *ScaleResult) GetError() string {
-	if x != nil {
-		return x.Error
-	}
-	return ""
-}
-
-func (x *ScaleResult) GetAssignedPorts() []int32 {
-	if x != nil {
-		return x.AssignedPorts
-	}
-	return nil
-}
-
 type ErrorEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
@@ -1283,7 +655,7 @@ type ErrorEvent struct {
 
 func (x *ErrorEvent) Reset() {
 	*x = ErrorEvent{}
-	mi := &file_agent_proto_msgTypes[15]
+	mi := &file_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1295,7 +667,7 @@ func (x *ErrorEvent) String() string {
 func (*ErrorEvent) ProtoMessage() {}
 
 func (x *ErrorEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[15]
+	mi := &file_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1308,7 +680,7 @@ func (x *ErrorEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorEvent.ProtoReflect.Descriptor instead.
 func (*ErrorEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{15}
+	return file_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ErrorEvent) GetCommandId() string {
@@ -1338,20 +710,7 @@ type PlaneMessage struct {
 	WorkerId  string                 `protobuf:"bytes,2,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	// Types that are valid to be assigned to Payload:
 	//
-	//	*PlaneMessage_ListContainers
-	//	*PlaneMessage_StartContainer
-	//	*PlaneMessage_StopContainer
-	//	*PlaneMessage_RestartContainer
-	//	*PlaneMessage_RemoveContainer
 	//	*PlaneMessage_StreamLogs
-	//	*PlaneMessage_Deploy
-	//	*PlaneMessage_CollectMetrics
-	//	*PlaneMessage_RegisterRoute
-	//	*PlaneMessage_RemoveRoute
-	//	*PlaneMessage_Heal
-	//	*PlaneMessage_BlueGreen
-	//	*PlaneMessage_RollingUpdate
-	//	*PlaneMessage_Autoscale
 	//	*PlaneMessage_Runtime
 	//	*PlaneMessage_Ack
 	Payload       isPlaneMessage_Payload `protobuf_oneof:"payload"`
@@ -1361,7 +720,7 @@ type PlaneMessage struct {
 
 func (x *PlaneMessage) Reset() {
 	*x = PlaneMessage{}
-	mi := &file_agent_proto_msgTypes[16]
+	mi := &file_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1373,7 +732,7 @@ func (x *PlaneMessage) String() string {
 func (*PlaneMessage) ProtoMessage() {}
 
 func (x *PlaneMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[16]
+	mi := &file_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1386,7 +745,7 @@ func (x *PlaneMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaneMessage.ProtoReflect.Descriptor instead.
 func (*PlaneMessage) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{16}
+	return file_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PlaneMessage) GetCommandId() string {
@@ -1410,127 +769,10 @@ func (x *PlaneMessage) GetPayload() isPlaneMessage_Payload {
 	return nil
 }
 
-func (x *PlaneMessage) GetListContainers() *CmdListContainers {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_ListContainers); ok {
-			return x.ListContainers
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetStartContainer() *CmdStartContainer {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_StartContainer); ok {
-			return x.StartContainer
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetStopContainer() *CmdStopContainer {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_StopContainer); ok {
-			return x.StopContainer
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetRestartContainer() *CmdRestartContainer {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_RestartContainer); ok {
-			return x.RestartContainer
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetRemoveContainer() *CmdRemoveContainer {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_RemoveContainer); ok {
-			return x.RemoveContainer
-		}
-	}
-	return nil
-}
-
 func (x *PlaneMessage) GetStreamLogs() *CmdStreamLogs {
 	if x != nil {
 		if x, ok := x.Payload.(*PlaneMessage_StreamLogs); ok {
 			return x.StreamLogs
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetDeploy() *CmdDeploy {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_Deploy); ok {
-			return x.Deploy
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetCollectMetrics() *CmdCollectMetrics {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_CollectMetrics); ok {
-			return x.CollectMetrics
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetRegisterRoute() *CmdRegisterRoute {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_RegisterRoute); ok {
-			return x.RegisterRoute
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetRemoveRoute() *CmdRemoveRoute {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_RemoveRoute); ok {
-			return x.RemoveRoute
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetHeal() *CmdHeal {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_Heal); ok {
-			return x.Heal
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetBlueGreen() *CmdBlueGreen {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_BlueGreen); ok {
-			return x.BlueGreen
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetRollingUpdate() *CmdRollingUpdate {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_RollingUpdate); ok {
-			return x.RollingUpdate
-		}
-	}
-	return nil
-}
-
-func (x *PlaneMessage) GetAutoscale() *CmdAutoscale {
-	if x != nil {
-		if x, ok := x.Payload.(*PlaneMessage_Autoscale); ok {
-			return x.Autoscale
 		}
 	}
 	return nil
@@ -1558,60 +800,8 @@ type isPlaneMessage_Payload interface {
 	isPlaneMessage_Payload()
 }
 
-type PlaneMessage_ListContainers struct {
-	ListContainers *CmdListContainers `protobuf:"bytes,10,opt,name=list_containers,json=listContainers,proto3,oneof"`
-}
-
-type PlaneMessage_StartContainer struct {
-	StartContainer *CmdStartContainer `protobuf:"bytes,11,opt,name=start_container,json=startContainer,proto3,oneof"`
-}
-
-type PlaneMessage_StopContainer struct {
-	StopContainer *CmdStopContainer `protobuf:"bytes,12,opt,name=stop_container,json=stopContainer,proto3,oneof"`
-}
-
-type PlaneMessage_RestartContainer struct {
-	RestartContainer *CmdRestartContainer `protobuf:"bytes,13,opt,name=restart_container,json=restartContainer,proto3,oneof"`
-}
-
-type PlaneMessage_RemoveContainer struct {
-	RemoveContainer *CmdRemoveContainer `protobuf:"bytes,14,opt,name=remove_container,json=removeContainer,proto3,oneof"`
-}
-
 type PlaneMessage_StreamLogs struct {
 	StreamLogs *CmdStreamLogs `protobuf:"bytes,15,opt,name=stream_logs,json=streamLogs,proto3,oneof"`
-}
-
-type PlaneMessage_Deploy struct {
-	Deploy *CmdDeploy `protobuf:"bytes,16,opt,name=deploy,proto3,oneof"`
-}
-
-type PlaneMessage_CollectMetrics struct {
-	CollectMetrics *CmdCollectMetrics `protobuf:"bytes,17,opt,name=collect_metrics,json=collectMetrics,proto3,oneof"`
-}
-
-type PlaneMessage_RegisterRoute struct {
-	RegisterRoute *CmdRegisterRoute `protobuf:"bytes,18,opt,name=register_route,json=registerRoute,proto3,oneof"`
-}
-
-type PlaneMessage_RemoveRoute struct {
-	RemoveRoute *CmdRemoveRoute `protobuf:"bytes,19,opt,name=remove_route,json=removeRoute,proto3,oneof"`
-}
-
-type PlaneMessage_Heal struct {
-	Heal *CmdHeal `protobuf:"bytes,20,opt,name=heal,proto3,oneof"`
-}
-
-type PlaneMessage_BlueGreen struct {
-	BlueGreen *CmdBlueGreen `protobuf:"bytes,21,opt,name=blue_green,json=blueGreen,proto3,oneof"`
-}
-
-type PlaneMessage_RollingUpdate struct {
-	RollingUpdate *CmdRollingUpdate `protobuf:"bytes,22,opt,name=rolling_update,json=rollingUpdate,proto3,oneof"`
-}
-
-type PlaneMessage_Autoscale struct {
-	Autoscale *CmdAutoscale `protobuf:"bytes,23,opt,name=autoscale,proto3,oneof"`
 }
 
 type PlaneMessage_Runtime struct {
@@ -1622,265 +812,11 @@ type PlaneMessage_Ack struct {
 	Ack *PlaneAck `protobuf:"bytes,99,opt,name=ack,proto3,oneof"`
 }
 
-func (*PlaneMessage_ListContainers) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_StartContainer) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_StopContainer) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_RestartContainer) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_RemoveContainer) isPlaneMessage_Payload() {}
-
 func (*PlaneMessage_StreamLogs) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_Deploy) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_CollectMetrics) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_RegisterRoute) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_RemoveRoute) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_Heal) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_BlueGreen) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_RollingUpdate) isPlaneMessage_Payload() {}
-
-func (*PlaneMessage_Autoscale) isPlaneMessage_Payload() {}
 
 func (*PlaneMessage_Runtime) isPlaneMessage_Payload() {}
 
 func (*PlaneMessage_Ack) isPlaneMessage_Payload() {}
-
-type CmdListContainers struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdListContainers) Reset() {
-	*x = CmdListContainers{}
-	mi := &file_agent_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdListContainers) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdListContainers) ProtoMessage() {}
-
-func (x *CmdListContainers) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdListContainers.ProtoReflect.Descriptor instead.
-func (*CmdListContainers) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{17}
-}
-
-type CmdStartContainer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContainerId   string                 `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdStartContainer) Reset() {
-	*x = CmdStartContainer{}
-	mi := &file_agent_proto_msgTypes[18]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdStartContainer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdStartContainer) ProtoMessage() {}
-
-func (x *CmdStartContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[18]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdStartContainer.ProtoReflect.Descriptor instead.
-func (*CmdStartContainer) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{18}
-}
-
-func (x *CmdStartContainer) GetContainerId() string {
-	if x != nil {
-		return x.ContainerId
-	}
-	return ""
-}
-
-type CmdStopContainer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContainerId   string                 `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	TimeoutSec    int32                  `protobuf:"varint,2,opt,name=timeout_sec,json=timeoutSec,proto3" json:"timeout_sec,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdStopContainer) Reset() {
-	*x = CmdStopContainer{}
-	mi := &file_agent_proto_msgTypes[19]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdStopContainer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdStopContainer) ProtoMessage() {}
-
-func (x *CmdStopContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[19]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdStopContainer.ProtoReflect.Descriptor instead.
-func (*CmdStopContainer) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{19}
-}
-
-func (x *CmdStopContainer) GetContainerId() string {
-	if x != nil {
-		return x.ContainerId
-	}
-	return ""
-}
-
-func (x *CmdStopContainer) GetTimeoutSec() int32 {
-	if x != nil {
-		return x.TimeoutSec
-	}
-	return 0
-}
-
-type CmdRestartContainer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContainerId   string                 `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdRestartContainer) Reset() {
-	*x = CmdRestartContainer{}
-	mi := &file_agent_proto_msgTypes[20]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdRestartContainer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdRestartContainer) ProtoMessage() {}
-
-func (x *CmdRestartContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[20]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdRestartContainer.ProtoReflect.Descriptor instead.
-func (*CmdRestartContainer) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{20}
-}
-
-func (x *CmdRestartContainer) GetContainerId() string {
-	if x != nil {
-		return x.ContainerId
-	}
-	return ""
-}
-
-type CmdRemoveContainer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContainerId   string                 `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	Force         bool                   `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdRemoveContainer) Reset() {
-	*x = CmdRemoveContainer{}
-	mi := &file_agent_proto_msgTypes[21]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdRemoveContainer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdRemoveContainer) ProtoMessage() {}
-
-func (x *CmdRemoveContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[21]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdRemoveContainer.ProtoReflect.Descriptor instead.
-func (*CmdRemoveContainer) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{21}
-}
-
-func (x *CmdRemoveContainer) GetContainerId() string {
-	if x != nil {
-		return x.ContainerId
-	}
-	return ""
-}
-
-func (x *CmdRemoveContainer) GetForce() bool {
-	if x != nil {
-		return x.Force
-	}
-	return false
-}
 
 type CmdStreamLogs struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1893,7 +829,7 @@ type CmdStreamLogs struct {
 
 func (x *CmdStreamLogs) Reset() {
 	*x = CmdStreamLogs{}
-	mi := &file_agent_proto_msgTypes[22]
+	mi := &file_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1905,7 +841,7 @@ func (x *CmdStreamLogs) String() string {
 func (*CmdStreamLogs) ProtoMessage() {}
 
 func (x *CmdStreamLogs) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[22]
+	mi := &file_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1918,7 +854,7 @@ func (x *CmdStreamLogs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CmdStreamLogs.ProtoReflect.Descriptor instead.
 func (*CmdStreamLogs) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{22}
+	return file_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CmdStreamLogs) GetContainerId() string {
@@ -1942,495 +878,6 @@ func (x *CmdStreamLogs) GetTailLines() int32 {
 	return 0
 }
 
-type CmdDeploy struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	ServiceName   string                 `protobuf:"bytes,2,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
-	Image         string                 `protobuf:"bytes,3,opt,name=image,proto3" json:"image,omitempty"`
-	Env           []string               `protobuf:"bytes,4,rep,name=env,proto3" json:"env,omitempty"`
-	Ports         []*PortSpec            `protobuf:"bytes,5,rep,name=ports,proto3" json:"ports,omitempty"`
-	Labels        map[string]string      `protobuf:"bytes,6,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Limits        *ResourceLimits        `protobuf:"bytes,7,opt,name=limits,proto3" json:"limits,omitempty"`
-	Volumes       []*VolumeMount         `protobuf:"bytes,8,rep,name=volumes,proto3" json:"volumes,omitempty"`
-	Network       string                 `protobuf:"bytes,9,opt,name=network,proto3" json:"network,omitempty"`
-	Command       []string               `protobuf:"bytes,10,rep,name=command,proto3" json:"command,omitempty"`
-	Healthcheck   *Healthcheck           `protobuf:"bytes,11,opt,name=healthcheck,proto3" json:"healthcheck,omitempty"`
-	RestartPolicy string                 `protobuf:"bytes,12,opt,name=restart_policy,json=restartPolicy,proto3" json:"restart_policy,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdDeploy) Reset() {
-	*x = CmdDeploy{}
-	mi := &file_agent_proto_msgTypes[23]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdDeploy) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdDeploy) ProtoMessage() {}
-
-func (x *CmdDeploy) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[23]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdDeploy.ProtoReflect.Descriptor instead.
-func (*CmdDeploy) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{23}
-}
-
-func (x *CmdDeploy) GetProjectId() string {
-	if x != nil {
-		return x.ProjectId
-	}
-	return ""
-}
-
-func (x *CmdDeploy) GetServiceName() string {
-	if x != nil {
-		return x.ServiceName
-	}
-	return ""
-}
-
-func (x *CmdDeploy) GetImage() string {
-	if x != nil {
-		return x.Image
-	}
-	return ""
-}
-
-func (x *CmdDeploy) GetEnv() []string {
-	if x != nil {
-		return x.Env
-	}
-	return nil
-}
-
-func (x *CmdDeploy) GetPorts() []*PortSpec {
-	if x != nil {
-		return x.Ports
-	}
-	return nil
-}
-
-func (x *CmdDeploy) GetLabels() map[string]string {
-	if x != nil {
-		return x.Labels
-	}
-	return nil
-}
-
-func (x *CmdDeploy) GetLimits() *ResourceLimits {
-	if x != nil {
-		return x.Limits
-	}
-	return nil
-}
-
-func (x *CmdDeploy) GetVolumes() []*VolumeMount {
-	if x != nil {
-		return x.Volumes
-	}
-	return nil
-}
-
-func (x *CmdDeploy) GetNetwork() string {
-	if x != nil {
-		return x.Network
-	}
-	return ""
-}
-
-func (x *CmdDeploy) GetCommand() []string {
-	if x != nil {
-		return x.Command
-	}
-	return nil
-}
-
-func (x *CmdDeploy) GetHealthcheck() *Healthcheck {
-	if x != nil {
-		return x.Healthcheck
-	}
-	return nil
-}
-
-func (x *CmdDeploy) GetRestartPolicy() string {
-	if x != nil {
-		return x.RestartPolicy
-	}
-	return ""
-}
-
-type Healthcheck struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Test          []string               `protobuf:"bytes,1,rep,name=test,proto3" json:"test,omitempty"`
-	IntervalMs    int64                  `protobuf:"varint,2,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`
-	TimeoutMs     int64                  `protobuf:"varint,3,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
-	Retries       int32                  `protobuf:"varint,4,opt,name=retries,proto3" json:"retries,omitempty"`
-	StartPeriodMs int64                  `protobuf:"varint,5,opt,name=start_period_ms,json=startPeriodMs,proto3" json:"start_period_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Healthcheck) Reset() {
-	*x = Healthcheck{}
-	mi := &file_agent_proto_msgTypes[24]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Healthcheck) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Healthcheck) ProtoMessage() {}
-
-func (x *Healthcheck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[24]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Healthcheck.ProtoReflect.Descriptor instead.
-func (*Healthcheck) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{24}
-}
-
-func (x *Healthcheck) GetTest() []string {
-	if x != nil {
-		return x.Test
-	}
-	return nil
-}
-
-func (x *Healthcheck) GetIntervalMs() int64 {
-	if x != nil {
-		return x.IntervalMs
-	}
-	return 0
-}
-
-func (x *Healthcheck) GetTimeoutMs() int64 {
-	if x != nil {
-		return x.TimeoutMs
-	}
-	return 0
-}
-
-func (x *Healthcheck) GetRetries() int32 {
-	if x != nil {
-		return x.Retries
-	}
-	return 0
-}
-
-func (x *Healthcheck) GetStartPeriodMs() int64 {
-	if x != nil {
-		return x.StartPeriodMs
-	}
-	return 0
-}
-
-// CmdHeal restarts a service from scratch using the stored manifest.
-// The agent removes all containers matching the service label and redeploys.
-type CmdHeal struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ServiceName   string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"` // "die" | "oom" | "kill" | "healthcheck"
-	Deploy        *CmdDeploy             `protobuf:"bytes,3,opt,name=deploy,proto3" json:"deploy,omitempty"` // full deploy spec to recreate the container
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdHeal) Reset() {
-	*x = CmdHeal{}
-	mi := &file_agent_proto_msgTypes[25]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdHeal) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdHeal) ProtoMessage() {}
-
-func (x *CmdHeal) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[25]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdHeal.ProtoReflect.Descriptor instead.
-func (*CmdHeal) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{25}
-}
-
-func (x *CmdHeal) GetServiceName() string {
-	if x != nil {
-		return x.ServiceName
-	}
-	return ""
-}
-
-func (x *CmdHeal) GetReason() string {
-	if x != nil {
-		return x.Reason
-	}
-	return ""
-}
-
-func (x *CmdHeal) GetDeploy() *CmdDeploy {
-	if x != nil {
-		return x.Deploy
-	}
-	return nil
-}
-
-// CmdBlueGreen performs a zero-downtime deploy on the worker.
-// 1. Deploy new container in inactive slot
-// 2. Wait for healthy
-// 3. Switch Traefik route
-// 4. Remove old container
-type CmdBlueGreen struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ServiceName   string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
-	CurrentSlot   string                 `protobuf:"bytes,2,opt,name=current_slot,json=currentSlot,proto3" json:"current_slot,omitempty"` // "blue" | "green" | "" (first deploy)
-	Deploy        *CmdDeploy             `protobuf:"bytes,3,opt,name=deploy,proto3" json:"deploy,omitempty"`                              // deploy spec for the new slot
-	Domain        string                 `protobuf:"bytes,4,opt,name=domain,proto3" json:"domain,omitempty"`                              // domain to switch route on
-	Port          int32                  `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`                                 // container port for new upstream
-	Tls           bool                   `protobuf:"varint,6,opt,name=tls,proto3" json:"tls,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdBlueGreen) Reset() {
-	*x = CmdBlueGreen{}
-	mi := &file_agent_proto_msgTypes[26]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdBlueGreen) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdBlueGreen) ProtoMessage() {}
-
-func (x *CmdBlueGreen) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[26]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdBlueGreen.ProtoReflect.Descriptor instead.
-func (*CmdBlueGreen) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{26}
-}
-
-func (x *CmdBlueGreen) GetServiceName() string {
-	if x != nil {
-		return x.ServiceName
-	}
-	return ""
-}
-
-func (x *CmdBlueGreen) GetCurrentSlot() string {
-	if x != nil {
-		return x.CurrentSlot
-	}
-	return ""
-}
-
-func (x *CmdBlueGreen) GetDeploy() *CmdDeploy {
-	if x != nil {
-		return x.Deploy
-	}
-	return nil
-}
-
-func (x *CmdBlueGreen) GetDomain() string {
-	if x != nil {
-		return x.Domain
-	}
-	return ""
-}
-
-func (x *CmdBlueGreen) GetPort() int32 {
-	if x != nil {
-		return x.Port
-	}
-	return 0
-}
-
-func (x *CmdBlueGreen) GetTls() bool {
-	if x != nil {
-		return x.Tls
-	}
-	return false
-}
-
-// CmdRollingUpdate replaces containers one by one.
-type CmdRollingUpdate struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ServiceName   string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
-	Deploy        *CmdDeploy             `protobuf:"bytes,2,opt,name=deploy,proto3" json:"deploy,omitempty"`      // new deploy spec
-	Replicas      int32                  `protobuf:"varint,3,opt,name=replicas,proto3" json:"replicas,omitempty"` // total desired replicas
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdRollingUpdate) Reset() {
-	*x = CmdRollingUpdate{}
-	mi := &file_agent_proto_msgTypes[27]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdRollingUpdate) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdRollingUpdate) ProtoMessage() {}
-
-func (x *CmdRollingUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[27]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdRollingUpdate.ProtoReflect.Descriptor instead.
-func (*CmdRollingUpdate) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{27}
-}
-
-func (x *CmdRollingUpdate) GetServiceName() string {
-	if x != nil {
-		return x.ServiceName
-	}
-	return ""
-}
-
-func (x *CmdRollingUpdate) GetDeploy() *CmdDeploy {
-	if x != nil {
-		return x.Deploy
-	}
-	return nil
-}
-
-func (x *CmdRollingUpdate) GetReplicas() int32 {
-	if x != nil {
-		return x.Replicas
-	}
-	return 0
-}
-
-// CmdAutoscale adjusts the replica count on the worker.
-type CmdAutoscale struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	ServiceName     string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
-	Deploy          *CmdDeploy             `protobuf:"bytes,2,opt,name=deploy,proto3" json:"deploy,omitempty"` // deploy spec (for scale-up new containers)
-	CurrentReplicas int32                  `protobuf:"varint,3,opt,name=current_replicas,json=currentReplicas,proto3" json:"current_replicas,omitempty"`
-	TargetReplicas  int32                  `protobuf:"varint,4,opt,name=target_replicas,json=targetReplicas,proto3" json:"target_replicas,omitempty"` // positive = scale up, lower = scale down
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
-}
-
-func (x *CmdAutoscale) Reset() {
-	*x = CmdAutoscale{}
-	mi := &file_agent_proto_msgTypes[28]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdAutoscale) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdAutoscale) ProtoMessage() {}
-
-func (x *CmdAutoscale) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[28]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdAutoscale.ProtoReflect.Descriptor instead.
-func (*CmdAutoscale) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{28}
-}
-
-func (x *CmdAutoscale) GetServiceName() string {
-	if x != nil {
-		return x.ServiceName
-	}
-	return ""
-}
-
-func (x *CmdAutoscale) GetDeploy() *CmdDeploy {
-	if x != nil {
-		return x.Deploy
-	}
-	return nil
-}
-
-func (x *CmdAutoscale) GetCurrentReplicas() int32 {
-	if x != nil {
-		return x.CurrentReplicas
-	}
-	return 0
-}
-
-func (x *CmdAutoscale) GetTargetReplicas() int32 {
-	if x != nil {
-		return x.TargetReplicas
-	}
-	return 0
-}
-
 // CmdRuntime calls a method of the container runtime of the worker.
 type CmdRuntime struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2442,7 +889,7 @@ type CmdRuntime struct {
 
 func (x *CmdRuntime) Reset() {
 	*x = CmdRuntime{}
-	mi := &file_agent_proto_msgTypes[29]
+	mi := &file_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2454,7 +901,7 @@ func (x *CmdRuntime) String() string {
 func (*CmdRuntime) ProtoMessage() {}
 
 func (x *CmdRuntime) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[29]
+	mi := &file_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2467,7 +914,7 @@ func (x *CmdRuntime) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CmdRuntime.ProtoReflect.Descriptor instead.
 func (*CmdRuntime) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{29}
+	return file_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CmdRuntime) GetMethod() string {
@@ -2484,318 +931,6 @@ func (x *CmdRuntime) GetArgs() []byte {
 	return nil
 }
 
-type CmdCollectMetrics struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdCollectMetrics) Reset() {
-	*x = CmdCollectMetrics{}
-	mi := &file_agent_proto_msgTypes[30]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdCollectMetrics) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdCollectMetrics) ProtoMessage() {}
-
-func (x *CmdCollectMetrics) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[30]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdCollectMetrics.ProtoReflect.Descriptor instead.
-func (*CmdCollectMetrics) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{30}
-}
-
-type CmdRegisterRoute struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Upstream      string                 `protobuf:"bytes,1,opt,name=upstream,proto3" json:"upstream,omitempty"`
-	Domain        string                 `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
-	Tls           bool                   `protobuf:"varint,3,opt,name=tls,proto3" json:"tls,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdRegisterRoute) Reset() {
-	*x = CmdRegisterRoute{}
-	mi := &file_agent_proto_msgTypes[31]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdRegisterRoute) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdRegisterRoute) ProtoMessage() {}
-
-func (x *CmdRegisterRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[31]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdRegisterRoute.ProtoReflect.Descriptor instead.
-func (*CmdRegisterRoute) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{31}
-}
-
-func (x *CmdRegisterRoute) GetUpstream() string {
-	if x != nil {
-		return x.Upstream
-	}
-	return ""
-}
-
-func (x *CmdRegisterRoute) GetDomain() string {
-	if x != nil {
-		return x.Domain
-	}
-	return ""
-}
-
-func (x *CmdRegisterRoute) GetTls() bool {
-	if x != nil {
-		return x.Tls
-	}
-	return false
-}
-
-type CmdRemoveRoute struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Domain        string                 `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CmdRemoveRoute) Reset() {
-	*x = CmdRemoveRoute{}
-	mi := &file_agent_proto_msgTypes[32]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CmdRemoveRoute) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CmdRemoveRoute) ProtoMessage() {}
-
-func (x *CmdRemoveRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[32]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CmdRemoveRoute.ProtoReflect.Descriptor instead.
-func (*CmdRemoveRoute) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{32}
-}
-
-func (x *CmdRemoveRoute) GetDomain() string {
-	if x != nil {
-		return x.Domain
-	}
-	return ""
-}
-
-type PortSpec struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContainerPort int32                  `protobuf:"varint,1,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"`
-	HostPort      int32                  `protobuf:"varint,2,opt,name=host_port,json=hostPort,proto3" json:"host_port,omitempty"`
-	Protocol      string                 `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PortSpec) Reset() {
-	*x = PortSpec{}
-	mi := &file_agent_proto_msgTypes[33]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PortSpec) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PortSpec) ProtoMessage() {}
-
-func (x *PortSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[33]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PortSpec.ProtoReflect.Descriptor instead.
-func (*PortSpec) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{33}
-}
-
-func (x *PortSpec) GetContainerPort() int32 {
-	if x != nil {
-		return x.ContainerPort
-	}
-	return 0
-}
-
-func (x *PortSpec) GetHostPort() int32 {
-	if x != nil {
-		return x.HostPort
-	}
-	return 0
-}
-
-func (x *PortSpec) GetProtocol() string {
-	if x != nil {
-		return x.Protocol
-	}
-	return ""
-}
-
-type ResourceLimits struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MemoryBytes   int64                  `protobuf:"varint,1,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	CpuShares     float64                `protobuf:"fixed64,2,opt,name=cpu_shares,json=cpuShares,proto3" json:"cpu_shares,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ResourceLimits) Reset() {
-	*x = ResourceLimits{}
-	mi := &file_agent_proto_msgTypes[34]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ResourceLimits) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ResourceLimits) ProtoMessage() {}
-
-func (x *ResourceLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[34]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ResourceLimits.ProtoReflect.Descriptor instead.
-func (*ResourceLimits) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{34}
-}
-
-func (x *ResourceLimits) GetMemoryBytes() int64 {
-	if x != nil {
-		return x.MemoryBytes
-	}
-	return 0
-}
-
-func (x *ResourceLimits) GetCpuShares() float64 {
-	if x != nil {
-		return x.CpuShares
-	}
-	return 0
-}
-
-type VolumeMount struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Source        string                 `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
-	Target        string                 `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
-	ReadOnly      bool                   `protobuf:"varint,3,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *VolumeMount) Reset() {
-	*x = VolumeMount{}
-	mi := &file_agent_proto_msgTypes[35]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *VolumeMount) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*VolumeMount) ProtoMessage() {}
-
-func (x *VolumeMount) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[35]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use VolumeMount.ProtoReflect.Descriptor instead.
-func (*VolumeMount) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{35}
-}
-
-func (x *VolumeMount) GetSource() string {
-	if x != nil {
-		return x.Source
-	}
-	return ""
-}
-
-func (x *VolumeMount) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
-func (x *VolumeMount) GetReadOnly() bool {
-	if x != nil {
-		return x.ReadOnly
-	}
-	return false
-}
-
 type PlaneAck struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
@@ -2806,7 +941,7 @@ type PlaneAck struct {
 
 func (x *PlaneAck) Reset() {
 	*x = PlaneAck{}
-	mi := &file_agent_proto_msgTypes[36]
+	mi := &file_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2818,7 +953,7 @@ func (x *PlaneAck) String() string {
 func (*PlaneAck) ProtoMessage() {}
 
 func (x *PlaneAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[36]
+	mi := &file_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2831,7 +966,7 @@ func (x *PlaneAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaneAck.ProtoReflect.Descriptor instead.
 func (*PlaneAck) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{36}
+	return file_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PlaneAck) GetAccepted() bool {
@@ -2857,7 +992,7 @@ const file_agent_proto_rawDesc = "" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"Q\n" +
 	"\fPingResponse\x12#\n" +
 	"\rplane_version\x18\x01 \x01(\tR\fplaneVersion\x12\x1c\n" +
-	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\"\xdf\x05\n" +
+	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\"\xfd\x03\n" +
 	"\fAgentMessage\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x1b\n" +
@@ -2867,16 +1002,10 @@ const file_agent_proto_rawDesc = "" +
 	"\theartbeat\x18\v \x01(\v2\x18.agent.v1.AgentHeartbeatH\x00R\theartbeat\x127\n" +
 	"\vcommand_ack\x18\f \x01(\v2\x14.agent.v1.CommandAckH\x00R\n" +
 	"commandAck\x12F\n" +
-	"\x0econtainer_list\x18\r \x01(\v2\x1d.agent.v1.ContainerListResultH\x00R\rcontainerList\x12F\n" +
-	"\x0econtainer_logs\x18\x0e \x01(\v2\x1d.agent.v1.ContainerLogsResultH\x00R\rcontainerLogs\x123\n" +
-	"\ametrics\x18\x0f \x01(\v2\x17.agent.v1.MetricsResultH\x00R\ametrics\x12=\n" +
-	"\rdeploy_result\x18\x10 \x01(\v2\x16.agent.v1.DeployResultH\x00R\fdeployResult\x127\n" +
-	"\vheal_result\x18\x11 \x01(\v2\x14.agent.v1.HealResultH\x00R\n" +
-	"healResult\x12:\n" +
-	"\fscale_result\x18\x12 \x01(\v2\x15.agent.v1.ScaleResultH\x00R\vscaleResult\x12@\n" +
+	"\x0econtainer_logs\x18\x0e \x01(\v2\x1d.agent.v1.ContainerLogsResultH\x00R\rcontainerLogs\x12@\n" +
 	"\x0eruntime_result\x18\x13 \x01(\v2\x17.agent.v1.RuntimeResultH\x00R\rruntimeResult\x12,\n" +
 	"\x05error\x18c \x01(\v2\x14.agent.v1.ErrorEventH\x00R\x05errorB\t\n" +
-	"\apayload\"\xd3\x01\n" +
+	"\apayloadJ\x04\b\r\x10\x0eJ\x04\b\x0f\x10\x13R\x0econtainer_listR\ametricsR\rdeploy_resultR\vheal_resultR\fscale_result\"\xd3\x01\n" +
 	"\n" +
 	"AgentHello\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12\x0e\n" +
@@ -2906,188 +1035,40 @@ const file_agent_proto_rawDesc = "" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"i\n" +
-	"\x13ContainerListResult\x12\x1d\n" +
-	"\n" +
-	"command_id\x18\x01 \x01(\tR\tcommandId\x123\n" +
-	"\n" +
-	"containers\x18\x02 \x03(\v2\x13.agent.v1.ContainerR\n" +
-	"containers\"\xae\x02\n" +
-	"\tContainer\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
-	"\x05image\x18\x03 \x01(\tR\x05image\x12\x16\n" +
-	"\x06status\x18\x04 \x01(\tR\x06status\x12\x14\n" +
-	"\x05state\x18\x05 \x01(\tR\x05state\x12\x18\n" +
-	"\acreated\x18\x06 \x01(\x03R\acreated\x127\n" +
-	"\x06labels\x18\a \x03(\v2\x1f.agent.v1.Container.LabelsEntryR\x06labels\x12+\n" +
-	"\x05ports\x18\b \x03(\v2\x15.agent.v1.PortBindingR\x05ports\x1a9\n" +
-	"\vLabelsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x86\x01\n" +
-	"\vPortBinding\x12\x17\n" +
-	"\ahost_ip\x18\x01 \x01(\tR\x06hostIp\x12\x1b\n" +
-	"\thost_port\x18\x02 \x01(\x05R\bhostPort\x12%\n" +
-	"\x0econtainer_port\x18\x03 \x01(\x05R\rcontainerPort\x12\x1a\n" +
-	"\bprotocol\x18\x04 \x01(\tR\bprotocol\"\xa6\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xa6\x01\n" +
 	"\x13ContainerLogsResult\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x12\x12\n" +
 	"\x04line\x18\x03 \x01(\tR\x04line\x12\x1b\n" +
 	"\tis_stderr\x18\x04 \x01(\bR\bisStderr\x12\x1c\n" +
-	"\ttimestamp\x18\x05 \x01(\x03R\ttimestamp\"\x8f\x02\n" +
-	"\rMetricsResult\x12\x1d\n" +
-	"\n" +
-	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1f\n" +
-	"\vcpu_percent\x18\x02 \x01(\x01R\n" +
-	"cpuPercent\x12\x1e\n" +
-	"\vmem_used_mb\x18\x03 \x01(\x01R\tmemUsedMb\x12 \n" +
-	"\fmem_total_mb\x18\x04 \x01(\x01R\n" +
-	"memTotalMb\x12 \n" +
-	"\fdisk_used_gb\x18\x05 \x01(\x01R\n" +
-	"diskUsedGb\x12\"\n" +
-	"\rdisk_total_gb\x18\x06 \x01(\x01R\vdiskTotalGb\x12\x1a\n" +
-	"\tnet_rx_mb\x18\a \x01(\x01R\anetRxMb\x12\x1a\n" +
-	"\tnet_tx_mb\x18\b \x01(\x01R\anetTxMb\"\xa5\x01\n" +
-	"\fDeployResult\x12\x1d\n" +
-	"\n" +
-	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x18\n" +
-	"\asuccess\x18\x02 \x01(\bR\asuccess\x12!\n" +
-	"\fcontainer_id\x18\x03 \x01(\tR\vcontainerId\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\x12#\n" +
-	"\rassigned_port\x18\x05 \x01(\x05R\fassignedPort\"\xa3\x01\n" +
-	"\n" +
-	"HealResult\x12\x1d\n" +
-	"\n" +
-	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x18\n" +
-	"\asuccess\x18\x02 \x01(\bR\asuccess\x12!\n" +
-	"\fcontainer_id\x18\x03 \x01(\tR\vcontainerId\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\x12#\n" +
-	"\rassigned_port\x18\x05 \x01(\x05R\fassignedPort\"\x9f\x01\n" +
-	"\vScaleResult\x12\x1d\n" +
-	"\n" +
-	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x18\n" +
-	"\asuccess\x18\x02 \x01(\bR\asuccess\x12\x1a\n" +
-	"\breplicas\x18\x03 \x01(\x05R\breplicas\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\x12%\n" +
-	"\x0eassigned_ports\x18\x05 \x03(\x05R\rassignedPorts\"Y\n" +
+	"\ttimestamp\x18\x05 \x01(\x03R\ttimestamp\"Y\n" +
 	"\n" +
 	"ErrorEvent\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x18\n" +
-	"\amessage\x18\x03 \x01(\tR\amessage\"\xb3\b\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"\xb2\x03\n" +
 	"\fPlaneMessage\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1b\n" +
-	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12F\n" +
-	"\x0flist_containers\x18\n" +
-	" \x01(\v2\x1b.agent.v1.CmdListContainersH\x00R\x0elistContainers\x12F\n" +
-	"\x0fstart_container\x18\v \x01(\v2\x1b.agent.v1.CmdStartContainerH\x00R\x0estartContainer\x12C\n" +
-	"\x0estop_container\x18\f \x01(\v2\x1a.agent.v1.CmdStopContainerH\x00R\rstopContainer\x12L\n" +
-	"\x11restart_container\x18\r \x01(\v2\x1d.agent.v1.CmdRestartContainerH\x00R\x10restartContainer\x12I\n" +
-	"\x10remove_container\x18\x0e \x01(\v2\x1c.agent.v1.CmdRemoveContainerH\x00R\x0fremoveContainer\x12:\n" +
+	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12:\n" +
 	"\vstream_logs\x18\x0f \x01(\v2\x17.agent.v1.CmdStreamLogsH\x00R\n" +
-	"streamLogs\x12-\n" +
-	"\x06deploy\x18\x10 \x01(\v2\x13.agent.v1.CmdDeployH\x00R\x06deploy\x12F\n" +
-	"\x0fcollect_metrics\x18\x11 \x01(\v2\x1b.agent.v1.CmdCollectMetricsH\x00R\x0ecollectMetrics\x12C\n" +
-	"\x0eregister_route\x18\x12 \x01(\v2\x1a.agent.v1.CmdRegisterRouteH\x00R\rregisterRoute\x12=\n" +
-	"\fremove_route\x18\x13 \x01(\v2\x18.agent.v1.CmdRemoveRouteH\x00R\vremoveRoute\x12'\n" +
-	"\x04heal\x18\x14 \x01(\v2\x11.agent.v1.CmdHealH\x00R\x04heal\x127\n" +
-	"\n" +
-	"blue_green\x18\x15 \x01(\v2\x16.agent.v1.CmdBlueGreenH\x00R\tblueGreen\x12C\n" +
-	"\x0erolling_update\x18\x16 \x01(\v2\x1a.agent.v1.CmdRollingUpdateH\x00R\rrollingUpdate\x126\n" +
-	"\tautoscale\x18\x17 \x01(\v2\x16.agent.v1.CmdAutoscaleH\x00R\tautoscale\x120\n" +
+	"streamLogs\x120\n" +
 	"\aruntime\x18\x18 \x01(\v2\x14.agent.v1.CmdRuntimeH\x00R\aruntime\x12&\n" +
 	"\x03ack\x18c \x01(\v2\x12.agent.v1.PlaneAckH\x00R\x03ackB\t\n" +
-	"\apayload\"\x13\n" +
-	"\x11CmdListContainers\"6\n" +
-	"\x11CmdStartContainer\x12!\n" +
-	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\"V\n" +
-	"\x10CmdStopContainer\x12!\n" +
-	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12\x1f\n" +
-	"\vtimeout_sec\x18\x02 \x01(\x05R\n" +
-	"timeoutSec\"8\n" +
-	"\x13CmdRestartContainer\x12!\n" +
-	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\"M\n" +
-	"\x12CmdRemoveContainer\x12!\n" +
-	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12\x14\n" +
-	"\x05force\x18\x02 \x01(\bR\x05force\"i\n" +
+	"\apayloadJ\x04\b\n" +
+	"\x10\x0fJ\x04\b\x10\x10\x18R\x0flist_containersR\x0fstart_containerR\x0estop_containerR\x11restart_containerR\x10remove_containerR\x06deployR\x0fcollect_metricsR\x0eregister_routeR\fremove_routeR\x04healR\n" +
+	"blue_greenR\x0erolling_updateR\tautoscale\"i\n" +
 	"\rCmdStreamLogs\x12!\n" +
 	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12\x16\n" +
 	"\x06follow\x18\x02 \x01(\bR\x06follow\x12\x1d\n" +
 	"\n" +
-	"tail_lines\x18\x03 \x01(\x05R\ttailLines\"\x8a\x04\n" +
-	"\tCmdDeploy\x12\x1d\n" +
-	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\x12!\n" +
-	"\fservice_name\x18\x02 \x01(\tR\vserviceName\x12\x14\n" +
-	"\x05image\x18\x03 \x01(\tR\x05image\x12\x10\n" +
-	"\x03env\x18\x04 \x03(\tR\x03env\x12(\n" +
-	"\x05ports\x18\x05 \x03(\v2\x12.agent.v1.PortSpecR\x05ports\x127\n" +
-	"\x06labels\x18\x06 \x03(\v2\x1f.agent.v1.CmdDeploy.LabelsEntryR\x06labels\x120\n" +
-	"\x06limits\x18\a \x01(\v2\x18.agent.v1.ResourceLimitsR\x06limits\x12/\n" +
-	"\avolumes\x18\b \x03(\v2\x15.agent.v1.VolumeMountR\avolumes\x12\x18\n" +
-	"\anetwork\x18\t \x01(\tR\anetwork\x12\x18\n" +
-	"\acommand\x18\n" +
-	" \x03(\tR\acommand\x127\n" +
-	"\vhealthcheck\x18\v \x01(\v2\x15.agent.v1.HealthcheckR\vhealthcheck\x12%\n" +
-	"\x0erestart_policy\x18\f \x01(\tR\rrestartPolicy\x1a9\n" +
-	"\vLabelsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa3\x01\n" +
-	"\vHealthcheck\x12\x12\n" +
-	"\x04test\x18\x01 \x03(\tR\x04test\x12\x1f\n" +
-	"\vinterval_ms\x18\x02 \x01(\x03R\n" +
-	"intervalMs\x12\x1d\n" +
-	"\n" +
-	"timeout_ms\x18\x03 \x01(\x03R\ttimeoutMs\x12\x18\n" +
-	"\aretries\x18\x04 \x01(\x05R\aretries\x12&\n" +
-	"\x0fstart_period_ms\x18\x05 \x01(\x03R\rstartPeriodMs\"q\n" +
-	"\aCmdHeal\x12!\n" +
-	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\x12+\n" +
-	"\x06deploy\x18\x03 \x01(\v2\x13.agent.v1.CmdDeployR\x06deploy\"\xbf\x01\n" +
-	"\fCmdBlueGreen\x12!\n" +
-	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x12!\n" +
-	"\fcurrent_slot\x18\x02 \x01(\tR\vcurrentSlot\x12+\n" +
-	"\x06deploy\x18\x03 \x01(\v2\x13.agent.v1.CmdDeployR\x06deploy\x12\x16\n" +
-	"\x06domain\x18\x04 \x01(\tR\x06domain\x12\x12\n" +
-	"\x04port\x18\x05 \x01(\x05R\x04port\x12\x10\n" +
-	"\x03tls\x18\x06 \x01(\bR\x03tls\"~\n" +
-	"\x10CmdRollingUpdate\x12!\n" +
-	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x12+\n" +
-	"\x06deploy\x18\x02 \x01(\v2\x13.agent.v1.CmdDeployR\x06deploy\x12\x1a\n" +
-	"\breplicas\x18\x03 \x01(\x05R\breplicas\"\xb2\x01\n" +
-	"\fCmdAutoscale\x12!\n" +
-	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x12+\n" +
-	"\x06deploy\x18\x02 \x01(\v2\x13.agent.v1.CmdDeployR\x06deploy\x12)\n" +
-	"\x10current_replicas\x18\x03 \x01(\x05R\x0fcurrentReplicas\x12'\n" +
-	"\x0ftarget_replicas\x18\x04 \x01(\x05R\x0etargetReplicas\"8\n" +
+	"tail_lines\x18\x03 \x01(\x05R\ttailLines\"8\n" +
 	"\n" +
 	"CmdRuntime\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x12\n" +
-	"\x04args\x18\x02 \x01(\fR\x04args\"\x13\n" +
-	"\x11CmdCollectMetrics\"X\n" +
-	"\x10CmdRegisterRoute\x12\x1a\n" +
-	"\bupstream\x18\x01 \x01(\tR\bupstream\x12\x16\n" +
-	"\x06domain\x18\x02 \x01(\tR\x06domain\x12\x10\n" +
-	"\x03tls\x18\x03 \x01(\bR\x03tls\"(\n" +
-	"\x0eCmdRemoveRoute\x12\x16\n" +
-	"\x06domain\x18\x01 \x01(\tR\x06domain\"j\n" +
-	"\bPortSpec\x12%\n" +
-	"\x0econtainer_port\x18\x01 \x01(\x05R\rcontainerPort\x12\x1b\n" +
-	"\thost_port\x18\x02 \x01(\x05R\bhostPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"R\n" +
-	"\x0eResourceLimits\x12!\n" +
-	"\fmemory_bytes\x18\x01 \x01(\x03R\vmemoryBytes\x12\x1d\n" +
-	"\n" +
-	"cpu_shares\x18\x02 \x01(\x01R\tcpuShares\"Z\n" +
-	"\vVolumeMount\x12\x16\n" +
-	"\x06source\x18\x01 \x01(\tR\x06source\x12\x16\n" +
-	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1b\n" +
-	"\tread_only\x18\x03 \x01(\bR\breadOnly\">\n" +
+	"\x04args\x18\x02 \x01(\fR\x04args\">\n" +
 	"\bPlaneAck\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason2\x84\x01\n" +
@@ -3107,7 +1088,7 @@ func file_agent_proto_rawDescGZIP() []byte {
 	return file_agent_proto_rawDescData
 }
 
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_agent_proto_goTypes = []any{
 	(*PingRequest)(nil),         // 0: agent.v1.PingRequest
 	(*PingResponse)(nil),        // 1: agent.v1.PingResponse
@@ -3116,88 +1097,32 @@ var file_agent_proto_goTypes = []any{
 	(*AgentHeartbeat)(nil),      // 4: agent.v1.AgentHeartbeat
 	(*RuntimeResult)(nil),       // 5: agent.v1.RuntimeResult
 	(*CommandAck)(nil),          // 6: agent.v1.CommandAck
-	(*ContainerListResult)(nil), // 7: agent.v1.ContainerListResult
-	(*Container)(nil),           // 8: agent.v1.Container
-	(*PortBinding)(nil),         // 9: agent.v1.PortBinding
-	(*ContainerLogsResult)(nil), // 10: agent.v1.ContainerLogsResult
-	(*MetricsResult)(nil),       // 11: agent.v1.MetricsResult
-	(*DeployResult)(nil),        // 12: agent.v1.DeployResult
-	(*HealResult)(nil),          // 13: agent.v1.HealResult
-	(*ScaleResult)(nil),         // 14: agent.v1.ScaleResult
-	(*ErrorEvent)(nil),          // 15: agent.v1.ErrorEvent
-	(*PlaneMessage)(nil),        // 16: agent.v1.PlaneMessage
-	(*CmdListContainers)(nil),   // 17: agent.v1.CmdListContainers
-	(*CmdStartContainer)(nil),   // 18: agent.v1.CmdStartContainer
-	(*CmdStopContainer)(nil),    // 19: agent.v1.CmdStopContainer
-	(*CmdRestartContainer)(nil), // 20: agent.v1.CmdRestartContainer
-	(*CmdRemoveContainer)(nil),  // 21: agent.v1.CmdRemoveContainer
-	(*CmdStreamLogs)(nil),       // 22: agent.v1.CmdStreamLogs
-	(*CmdDeploy)(nil),           // 23: agent.v1.CmdDeploy
-	(*Healthcheck)(nil),         // 24: agent.v1.Healthcheck
-	(*CmdHeal)(nil),             // 25: agent.v1.CmdHeal
-	(*CmdBlueGreen)(nil),        // 26: agent.v1.CmdBlueGreen
-	(*CmdRollingUpdate)(nil),    // 27: agent.v1.CmdRollingUpdate
-	(*CmdAutoscale)(nil),        // 28: agent.v1.CmdAutoscale
-	(*CmdRuntime)(nil),          // 29: agent.v1.CmdRuntime
-	(*CmdCollectMetrics)(nil),   // 30: agent.v1.CmdCollectMetrics
-	(*CmdRegisterRoute)(nil),    // 31: agent.v1.CmdRegisterRoute
-	(*CmdRemoveRoute)(nil),      // 32: agent.v1.CmdRemoveRoute
-	(*PortSpec)(nil),            // 33: agent.v1.PortSpec
-	(*ResourceLimits)(nil),      // 34: agent.v1.ResourceLimits
-	(*VolumeMount)(nil),         // 35: agent.v1.VolumeMount
-	(*PlaneAck)(nil),            // 36: agent.v1.PlaneAck
-	nil,                         // 37: agent.v1.Container.LabelsEntry
-	nil,                         // 38: agent.v1.CmdDeploy.LabelsEntry
+	(*ContainerLogsResult)(nil), // 7: agent.v1.ContainerLogsResult
+	(*ErrorEvent)(nil),          // 8: agent.v1.ErrorEvent
+	(*PlaneMessage)(nil),        // 9: agent.v1.PlaneMessage
+	(*CmdStreamLogs)(nil),       // 10: agent.v1.CmdStreamLogs
+	(*CmdRuntime)(nil),          // 11: agent.v1.CmdRuntime
+	(*PlaneAck)(nil),            // 12: agent.v1.PlaneAck
 }
 var file_agent_proto_depIdxs = []int32{
 	3,  // 0: agent.v1.AgentMessage.hello:type_name -> agent.v1.AgentHello
 	4,  // 1: agent.v1.AgentMessage.heartbeat:type_name -> agent.v1.AgentHeartbeat
 	6,  // 2: agent.v1.AgentMessage.command_ack:type_name -> agent.v1.CommandAck
-	7,  // 3: agent.v1.AgentMessage.container_list:type_name -> agent.v1.ContainerListResult
-	10, // 4: agent.v1.AgentMessage.container_logs:type_name -> agent.v1.ContainerLogsResult
-	11, // 5: agent.v1.AgentMessage.metrics:type_name -> agent.v1.MetricsResult
-	12, // 6: agent.v1.AgentMessage.deploy_result:type_name -> agent.v1.DeployResult
-	13, // 7: agent.v1.AgentMessage.heal_result:type_name -> agent.v1.HealResult
-	14, // 8: agent.v1.AgentMessage.scale_result:type_name -> agent.v1.ScaleResult
-	5,  // 9: agent.v1.AgentMessage.runtime_result:type_name -> agent.v1.RuntimeResult
-	15, // 10: agent.v1.AgentMessage.error:type_name -> agent.v1.ErrorEvent
-	8,  // 11: agent.v1.ContainerListResult.containers:type_name -> agent.v1.Container
-	37, // 12: agent.v1.Container.labels:type_name -> agent.v1.Container.LabelsEntry
-	9,  // 13: agent.v1.Container.ports:type_name -> agent.v1.PortBinding
-	17, // 14: agent.v1.PlaneMessage.list_containers:type_name -> agent.v1.CmdListContainers
-	18, // 15: agent.v1.PlaneMessage.start_container:type_name -> agent.v1.CmdStartContainer
-	19, // 16: agent.v1.PlaneMessage.stop_container:type_name -> agent.v1.CmdStopContainer
-	20, // 17: agent.v1.PlaneMessage.restart_container:type_name -> agent.v1.CmdRestartContainer
-	21, // 18: agent.v1.PlaneMessage.remove_container:type_name -> agent.v1.CmdRemoveContainer
-	22, // 19: agent.v1.PlaneMessage.stream_logs:type_name -> agent.v1.CmdStreamLogs
-	23, // 20: agent.v1.PlaneMessage.deploy:type_name -> agent.v1.CmdDeploy
-	30, // 21: agent.v1.PlaneMessage.collect_metrics:type_name -> agent.v1.CmdCollectMetrics
-	31, // 22: agent.v1.PlaneMessage.register_route:type_name -> agent.v1.CmdRegisterRoute
-	32, // 23: agent.v1.PlaneMessage.remove_route:type_name -> agent.v1.CmdRemoveRoute
-	25, // 24: agent.v1.PlaneMessage.heal:type_name -> agent.v1.CmdHeal
-	26, // 25: agent.v1.PlaneMessage.blue_green:type_name -> agent.v1.CmdBlueGreen
-	27, // 26: agent.v1.PlaneMessage.rolling_update:type_name -> agent.v1.CmdRollingUpdate
-	28, // 27: agent.v1.PlaneMessage.autoscale:type_name -> agent.v1.CmdAutoscale
-	29, // 28: agent.v1.PlaneMessage.runtime:type_name -> agent.v1.CmdRuntime
-	36, // 29: agent.v1.PlaneMessage.ack:type_name -> agent.v1.PlaneAck
-	33, // 30: agent.v1.CmdDeploy.ports:type_name -> agent.v1.PortSpec
-	38, // 31: agent.v1.CmdDeploy.labels:type_name -> agent.v1.CmdDeploy.LabelsEntry
-	34, // 32: agent.v1.CmdDeploy.limits:type_name -> agent.v1.ResourceLimits
-	35, // 33: agent.v1.CmdDeploy.volumes:type_name -> agent.v1.VolumeMount
-	24, // 34: agent.v1.CmdDeploy.healthcheck:type_name -> agent.v1.Healthcheck
-	23, // 35: agent.v1.CmdHeal.deploy:type_name -> agent.v1.CmdDeploy
-	23, // 36: agent.v1.CmdBlueGreen.deploy:type_name -> agent.v1.CmdDeploy
-	23, // 37: agent.v1.CmdRollingUpdate.deploy:type_name -> agent.v1.CmdDeploy
-	23, // 38: agent.v1.CmdAutoscale.deploy:type_name -> agent.v1.CmdDeploy
-	2,  // 39: agent.v1.AgentService.Connect:input_type -> agent.v1.AgentMessage
-	0,  // 40: agent.v1.AgentService.Ping:input_type -> agent.v1.PingRequest
-	16, // 41: agent.v1.AgentService.Connect:output_type -> agent.v1.PlaneMessage
-	1,  // 42: agent.v1.AgentService.Ping:output_type -> agent.v1.PingResponse
-	41, // [41:43] is the sub-list for method output_type
-	39, // [39:41] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	7,  // 3: agent.v1.AgentMessage.container_logs:type_name -> agent.v1.ContainerLogsResult
+	5,  // 4: agent.v1.AgentMessage.runtime_result:type_name -> agent.v1.RuntimeResult
+	8,  // 5: agent.v1.AgentMessage.error:type_name -> agent.v1.ErrorEvent
+	10, // 6: agent.v1.PlaneMessage.stream_logs:type_name -> agent.v1.CmdStreamLogs
+	11, // 7: agent.v1.PlaneMessage.runtime:type_name -> agent.v1.CmdRuntime
+	12, // 8: agent.v1.PlaneMessage.ack:type_name -> agent.v1.PlaneAck
+	2,  // 9: agent.v1.AgentService.Connect:input_type -> agent.v1.AgentMessage
+	0,  // 10: agent.v1.AgentService.Ping:input_type -> agent.v1.PingRequest
+	9,  // 11: agent.v1.AgentService.Connect:output_type -> agent.v1.PlaneMessage
+	1,  // 12: agent.v1.AgentService.Ping:output_type -> agent.v1.PingResponse
+	11, // [11:13] is the sub-list for method output_type
+	9,  // [9:11] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_agent_proto_init() }
@@ -3209,30 +1134,12 @@ func file_agent_proto_init() {
 		(*AgentMessage_Hello)(nil),
 		(*AgentMessage_Heartbeat)(nil),
 		(*AgentMessage_CommandAck)(nil),
-		(*AgentMessage_ContainerList)(nil),
 		(*AgentMessage_ContainerLogs)(nil),
-		(*AgentMessage_Metrics)(nil),
-		(*AgentMessage_DeployResult)(nil),
-		(*AgentMessage_HealResult)(nil),
-		(*AgentMessage_ScaleResult)(nil),
 		(*AgentMessage_RuntimeResult)(nil),
 		(*AgentMessage_Error)(nil),
 	}
-	file_agent_proto_msgTypes[16].OneofWrappers = []any{
-		(*PlaneMessage_ListContainers)(nil),
-		(*PlaneMessage_StartContainer)(nil),
-		(*PlaneMessage_StopContainer)(nil),
-		(*PlaneMessage_RestartContainer)(nil),
-		(*PlaneMessage_RemoveContainer)(nil),
+	file_agent_proto_msgTypes[9].OneofWrappers = []any{
 		(*PlaneMessage_StreamLogs)(nil),
-		(*PlaneMessage_Deploy)(nil),
-		(*PlaneMessage_CollectMetrics)(nil),
-		(*PlaneMessage_RegisterRoute)(nil),
-		(*PlaneMessage_RemoveRoute)(nil),
-		(*PlaneMessage_Heal)(nil),
-		(*PlaneMessage_BlueGreen)(nil),
-		(*PlaneMessage_RollingUpdate)(nil),
-		(*PlaneMessage_Autoscale)(nil),
 		(*PlaneMessage_Runtime)(nil),
 		(*PlaneMessage_Ack)(nil),
 	}
@@ -3242,7 +1149,7 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   39,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

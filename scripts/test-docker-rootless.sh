@@ -38,6 +38,6 @@ done
 status=0
 for suite in runtime agent selfupdate; do
 	"${docker[@]}" exec "${env[@]}" -e TEST_RUNTIME=docker -e TEST_RUNTIME_NO_LIMITS=1 "$name" "/p/$suite.test" \
-		-test.run='^(TestContract|TestDeploy|TestSwap)$' -test.timeout=5m -test.v || status=1
+		-test.run='^(TestContract|TestStreamLogs|TestSwap)$' -test.timeout=5m -test.v || status=1
 done
 exit $status
