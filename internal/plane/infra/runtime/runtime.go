@@ -2,12 +2,14 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"strings"
 	"time"
 )
+
+// MaxContextBytes limits a build context, the plane holds it in memory.
+const MaxContextBytes = 256 << 20
 
 type RuntimeType string
 
@@ -221,7 +223,7 @@ type Runtime interface {
 	ContainerStats(ctx context.Context, id string) (Stats, error)
 	// BuildImage returns once the image is built.
 	BuildImage(ctx context.Context, tag string, dockerfile string) error
-	BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, context *bytes.Buffer) error
+	BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, buildContext io.Reader) error
 	InspectImage(ctx context.Context, tag string) (*ImageInspect, error)
 
 	GetResources(ctx context.Context, containerID string) (*ResourceConfig, error)

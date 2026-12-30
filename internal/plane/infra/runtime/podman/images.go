@@ -121,8 +121,10 @@ func (p *Runtime) BuildImage(ctx context.Context, tag string, dockerfile string)
 	return p.BuildImageFromContext(ctx, tag, "Dockerfile", buf)
 }
 
-func (p *Runtime) BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, buildCtx *bytes.Buffer) error {
-	stream, err := p.c.ImageBuild(ctx, bytes.NewReader(buildCtx.Bytes()), image.BuildOptions{
+func (p *Runtime) BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, buildCtx io.Reader) error {
+	qualified := QualifyContext(buildCtx, dockerfilePath)
+	defer func() { _ = qualified.Close() }()
+	stream, err := p.c.ImageBuild(ctx, qualified, image.BuildOptions{
 		Containerfile: dockerfilePath,
 		Tags:          []string{tag},
 		Remove:        new(true),

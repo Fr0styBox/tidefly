@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const buildTimeout = 15 * time.Minute
+const buildTimeout = 30 * time.Minute
 
 // WebhookWorker acts on a verified webhook delivery.
 type WebhookWorker struct {

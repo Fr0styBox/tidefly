@@ -117,15 +117,19 @@ included, when any step fails.
 
 All services of a project run on one server, so that they reach each other and nothing else does.
 The first deploy chooses it: a connected worker with room for the requested resources, the plane
-if none has. A deploy that builds an image goes to the plane. An administrator can name the server
-when creating a project, and change it while the project has no services, with `worker_id` (empty
-for the plane).
+if none has. An administrator can name the server when creating a project, and change it while the
+project has no services, with `worker_id` (empty for the plane).
 A project whose worker was removed stays tied to it: delete its services, then set `worker_id`.
 
-A project on a worker cannot build from a Git repository or an upload yet; use a ready image, or a
-project on the plane. While the worker is away, deploys wait for it and do not move elsewhere.
-Services outside a project are placed one by one. The names `proxy`, `internal` and `crowdsec`, and names that start with `stack_`,
-are reserved.
+While the worker is away, deploys wait for it and do not move elsewhere. Services outside a project
+are placed one by one. The names `proxy`, `internal` and `crowdsec`, and names that start with
+`stack_`, are reserved.
+
+## Building images
+
+An image is built on the server that runs it. The plane clones a Git repository itself and sends
+the files to a worker, so a worker needs neither access to the repository nor its credential. The
+files of a build may be 256 MiB at most. The agent of a worker has to be as new as the plane.
 
 The network of a project is closed to all others. On Podman, a network made by an earlier build is
 not: delete it with `podman network rm` once it has no containers, the next deploy makes it again.

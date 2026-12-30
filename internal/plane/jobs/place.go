@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/riverqueue/river"
 	"gorm.io/gorm"
 
 	"github.com/codifystudios/tidefly/internal/plane/converter"
@@ -63,8 +62,7 @@ func (w *DeployWorker) place(ctx context.Context, svc *models.Service, result *c
 
 // chooseNode picks a worker with room for all services, the plane if none has.
 func (w *DeployWorker) chooseNode(ctx context.Context, projectID string, result *converter.Result) (string, error) {
-	// An image is built on the plane, and workers cannot get it from there.
-	if w.h.scheduler == nil || result.BuildRequired {
+	if w.h.scheduler == nil {
 		return "", nil
 	}
 	var request scheduler.ResourceRequest
@@ -107,10 +105,6 @@ func (w *DeployWorker) target(
 	rt, err := w.h.nodes.Runtime(ctx, node)
 	if err != nil {
 		return "", nil, err
-	}
-	if node != "" && result.BuildContext != nil {
-		return "", nil, river.JobCancel(errors.New(
-			"the project runs on a worker, which cannot build from a repository or an upload yet"))
 	}
 	return node, rt, nil
 }

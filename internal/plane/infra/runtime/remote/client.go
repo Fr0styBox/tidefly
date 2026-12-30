@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/google/uuid"
 )
 
 // Caller carries one call to a worker and its answer back.
@@ -41,7 +43,7 @@ func (r *Runtime) Type() runtime.RuntimeType { return r.kind }
 func (r *Runtime) call(ctx context.Context, method string, in request, out any) error {
 	timeout := callTimeout
 	switch method {
-	case methodCreateContainer, methodPullImage, methodRefreshImage, methodBuildImage:
+	case methodCreateContainer, methodPullImage, methodRefreshImage, methodBuildImage, methodBuildUpload:
 		timeout = slowTimeout
 	case methodStopContainer, methodRestartContainer:
 		// The worker answers only after the grace period.
@@ -145,9 +147,47 @@ func (r *Runtime) BuildImage(ctx context.Context, tag string, dockerfile string)
 	return r.call(ctx, methodBuildImage, request{Name: tag, Dockerfile: dockerfile}, nil)
 }
 
-// BuildImageFromContext would need the context in pieces.
-func (r *Runtime) BuildImageFromContext(context.Context, string, string, *bytes.Buffer) error {
-	return fmt.Errorf("build from a context: %w", ErrUnsupported)
+// BuildImageFromContext sends the context to the worker piece by piece and
+// builds it there.
+func (r *Runtime) BuildImageFromContext(
+	ctx context.Context, tag, dockerfilePath string, buildContext io.Reader,
+) (err error) {
+	id := uuid.NewString()
+	defer func() {
+		if err != nil {
+			// The worker may still hold what was sent.
+			_ = r.call(context.WithoutCancel(ctx), methodDiscardUpload, request{ID: id}, nil)
+		}
+	}()
+	if err := r.upload(ctx, id, buildContext); err != nil {
+		return err
+	}
+	return r.call(ctx, methodBuildUpload, request{ID: id, Name: tag, Dockerfile: dockerfilePath}, nil)
+}
+
+// upload sends one chunk after the other, the worker takes them only in order.
+func (r *Runtime) upload(ctx context.Context, id string, buildContext io.Reader) error {
+	chunk := make([]byte, chunkBytes)
+	var offset int64
+	for {
+		n, readErr := io.ReadFull(buildContext, chunk)
+		if n > 0 {
+			err := r.call(ctx, methodUploadContext, request{ID: id, Offset: offset, Data: chunk[:n]}, nil)
+			if offset == 0 && errors.Is(err, ErrUnsupported) {
+				return fmt.Errorf("the agent of this worker is too old to build from a repository: %w", err)
+			}
+			if err != nil {
+				return err
+			}
+			offset += int64(n)
+		}
+		if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return nil
+		}
+		if readErr != nil {
+			return fmt.Errorf("read build context: %w", readErr)
+		}
+	}
 }
 
 func (r *Runtime) InspectImage(ctx context.Context, tag string) (*runtime.ImageInspect, error) {

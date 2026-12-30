@@ -17,6 +17,20 @@ const maxLogBytes = 2 << 20
 
 type handler func(context.Context, runtime.Runtime, request) (any, error)
 
+// contextHandlers need what the server holds between calls.
+var contextHandlers = map[string]func(context.Context, *Server, request) error{
+	methodUploadContext: func(_ context.Context, s *Server, r request) error {
+		return s.add(r.ID, r.Offset, r.Data)
+	},
+	methodBuildUpload: func(ctx context.Context, s *Server, r request) error {
+		return s.build(ctx, r.ID, r.Name, r.Dockerfile)
+	},
+	methodDiscardUpload: func(_ context.Context, s *Server, r request) error {
+		s.discard(r.ID)
+		return nil
+	},
+}
+
 var handlers = map[string]handler{
 	methodPing: func(ctx context.Context, rt runtime.Runtime, _ request) (any, error) {
 		return nil, rt.Ping(ctx)
@@ -118,16 +132,20 @@ var handlers = map[string]handler{
 }
 
 // Serve runs one call of a Client on the runtime of the worker.
-func Serve(ctx context.Context, rt runtime.Runtime, method string, args []byte) ([]byte, error) {
+func (s *Server) Serve(ctx context.Context, method string, args []byte) ([]byte, error) {
 	handle, ok := handlers[method]
-	if !ok {
+	stateful, held := contextHandlers[method]
+	if !ok && !held {
 		return nil, fmt.Errorf("%s: %w", method, ErrUnsupported)
 	}
 	var r request
 	if err := json.Unmarshal(args, &r); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", method, err)
 	}
-	result, err := handle(ctx, rt, r)
+	if held {
+		return nil, stateful(ctx, s, r)
+	}
+	result, err := handle(ctx, s.rt, r)
 	if err != nil {
 		return nil, err
 	}

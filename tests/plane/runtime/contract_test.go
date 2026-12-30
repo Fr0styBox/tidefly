@@ -1,7 +1,11 @@
 package runtime_test
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,7 +48,7 @@ func open(t *testing.T) runtime.Runtime {
 		t.Fatal(err)
 	}
 	if overWorker() {
-		return remote.New(loopback{rt}, rt.Type())
+		return remote.New(newLoopback(rt), rt.Type())
 	}
 	return rt
 }
@@ -56,10 +60,12 @@ func overWorker() bool { return os.Getenv("TEST_RUNTIME_REMOTE") != "" }
 // messageLimit is what one gRPC message takes, less its envelope.
 const messageLimit = 4<<20 - 1<<10
 
-type loopback struct{ rt runtime.Runtime }
+type loopback struct{ server *remote.Server }
+
+func newLoopback(rt runtime.Runtime) loopback { return loopback{remote.NewServer(rt)} }
 
 func (l loopback) Call(ctx context.Context, method string, args []byte) ([]byte, error) {
-	result, err := remote.Serve(ctx, l.rt, method, args)
+	result, err := l.server.Serve(ctx, method, args)
 	if err != nil {
 		return nil, &remote.Error{Message: err.Error(), Kind: remote.Kind(err)}
 	}
@@ -470,6 +476,37 @@ func checkBuild(ctx context.Context, t *testing.T, rt runtime.Runtime) {
 	if err := rt.BuildImage(ctx, "localhost/vt-contract:latest", "FROM alpine:3\nRUN exit 3\n"); err == nil {
 		t.Error("a failed build passes")
 	}
+	checkContextBuild(ctx, t, rt)
+}
+
+// A context does not fit into one call to a worker, and names in it must work
+// like in an inline Dockerfile.
+func checkContextBuild(ctx context.Context, t *testing.T, rt runtime.Runtime) {
+	t.Helper()
+	const tag = "localhost/vt-contract-context:latest"
+	big := make([]byte, 5<<20)
+	_, _ = rand.Read(big)
+	sum := fmt.Sprintf("%x", sha256.Sum256(big))
+	buildContext := func(command string) io.Reader {
+		buf := new(bytes.Buffer)
+		tw := tar.NewWriter(buf)
+		file := "FROM alpine:3\nCOPY big link /srv/\n" + command + "\nCMD [\"true\"]\n"
+		for name, content := range map[string][]byte{"build/Dockerfile": []byte(file), "big": big} {
+			_ = tw.WriteHeader(&tar.Header{Name: name, Size: int64(len(content)), Mode: 0o644})
+			_, _ = tw.Write(content)
+		}
+		_ = tw.WriteHeader(&tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "big"})
+		_ = tw.Close()
+		return buf
+	}
+	check := "RUN echo \"" + sum + "  /srv/big\" | sha256sum -c && test -e /srv/link"
+	if err := rt.BuildImageFromContext(ctx, tag, "build/Dockerfile", buildContext(check)); err != nil {
+		t.Errorf("build from a context: %v", err)
+	}
+	if err := rt.BuildImageFromContext(ctx, tag, "build/Dockerfile", buildContext("RUN exit 3")); err == nil {
+		t.Error("a failed build from a context passes")
+	}
+	_ = rt.DeleteImage(ctx, tag, true)
 }
 
 // A worker picks the ports of its containers. Trying the next one relies on a

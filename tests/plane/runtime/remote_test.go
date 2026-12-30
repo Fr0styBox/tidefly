@@ -18,7 +18,7 @@ func (chattyRuntime) ContainerLogs(context.Context, string, runtime.LogOptions) 
 }
 
 func TestRemoteLogsFitAMessage(t *testing.T) {
-	rt := remote.New(loopback{chattyRuntime{}}, runtime.RuntimeDocker)
+	rt := remote.New(newLoopback(chattyRuntime{}), runtime.RuntimeDocker)
 	logs, err := rt.ContainerLogs(t.Context(), "id", runtime.LogOptions{})
 	if err != nil {
 		t.Fatal(err)

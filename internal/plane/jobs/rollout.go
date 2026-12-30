@@ -52,7 +52,7 @@ func (h *ServiceWorkers) rebuild(
 		if err != nil {
 			return err
 		}
-		tar, err := converter.BuildGitContext(build.GitURL, build.Branch, token)
+		tar, err := converter.BuildGitContext(build.GitURL, build.Branch, token, build.DockerfilePath)
 		if err != nil {
 			return fmt.Errorf("git clone: %w", err)
 		}

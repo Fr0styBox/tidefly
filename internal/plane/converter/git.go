@@ -1,19 +1,13 @@
 package converter
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
+	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/manifest"
-	gogit "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	gogithttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 )
 
 type gitDetection struct {
@@ -38,32 +32,11 @@ func convertGit(_ context.Context, input ConvertInput) (*Result, error) {
 		name = repoToName(input.GitURL)
 	}
 
-	if err := os.MkdirAll("/tmp", 0o755); err != nil {
-		return nil, fmt.Errorf("git converter: ensure temp dir: %w", err)
-	}
-	tmpDir, err := os.MkdirTemp("", "tidefly-git-*")
+	tmpDir, cleanup, err := clone(input.GitURL, branch, input.GitToken)
 	if err != nil {
-		return nil, fmt.Errorf("git converter: create temp dir: %w", err)
+		return nil, fmt.Errorf("git converter: %w", err)
 	}
-
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-
-	cloneOpts := &gogit.CloneOptions{
-		URL:           input.GitURL,
-		ReferenceName: plumbing.NewBranchReferenceName(branch),
-		SingleBranch:  true,
-		Depth:         1,
-	}
-	if input.GitToken != "" {
-		cloneOpts.Auth = &gogithttp.BasicAuth{
-			Username: "x-token",
-			Password: input.GitToken,
-		}
-	}
-
-	if _, err := gogit.PlainClone(tmpDir, false, cloneOpts); err != nil {
-		return nil, fmt.Errorf("git converter: clone %q: %w", input.GitURL, err)
-	}
+	defer cleanup()
 
 	det, err := detectInRepo(tmpDir)
 	if err != nil {
@@ -90,9 +63,9 @@ func convertGit(_ context.Context, input ConvertInput) (*Result, error) {
 		buildTag := fmt.Sprintf("localhost/tidefly/%s:latest", name)
 
 		// Build tar context now while tmpDir still exists
-		tarBuf, err := dirToTar(tmpDir)
+		tarBuf, err := PackContext(tmpDir, det.dockerfilePath, runtime.MaxContextBytes)
 		if err != nil {
-			return nil, fmt.Errorf("git converter: tar repo: %w", err)
+			return nil, fmt.Errorf("git converter: pack repository: %w", err)
 		}
 
 		m := &manifest.ServiceManifest{
@@ -140,44 +113,16 @@ func convertGit(_ context.Context, input ConvertInput) (*Result, error) {
 	}
 }
 
-// BuildGitContext clones a repo and returns a tar buffer for BuildImageFromContext.
-// Used by the ServiceManager when it needs to rebuild without re-running Convert.
-func BuildGitContext(gitURL, branch, token string) (*bytes.Buffer, error) {
-	if branch == "" {
-		branch = "main"
-	}
-
-	tmpDir, err := os.MkdirTemp("", "tidefly-git-*")
-	if err != nil {
-		return nil, fmt.Errorf("create temp dir: %w", err)
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-
-	cloneOpts := &gogit.CloneOptions{
-		URL:           gitURL,
-		ReferenceName: plumbing.NewBranchReferenceName(branch),
-		SingleBranch:  true,
-		Depth:         1,
-	}
-	if token != "" {
-		cloneOpts.Auth = &gogithttp.BasicAuth{
-			Username: "x-token",
-			Password: token,
-		}
-	}
-
-	if _, err := gogit.PlainClone(tmpDir, false, cloneOpts); err != nil {
-		return nil, fmt.Errorf("clone %q: %w", gitURL, err)
-	}
-
-	return dirToTar(tmpDir)
-}
-
 func detectInRepo(dir string) (*gitDetection, error) {
 	det := &gitDetection{}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
 
 	for _, name := range []string{"docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"} {
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		data, err := root.ReadFile(name)
 		if err == nil {
 			det.hasCompose = true
 			det.composeYAML = string(data)
@@ -186,7 +131,7 @@ func detectInRepo(dir string) (*gitDetection, error) {
 	}
 
 	for _, name := range []string{"Dockerfile", "dockerfile", "Dockerfile.prod"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+		if _, err := root.Lstat(name); err == nil {
 			det.hasDockerfile = true
 			det.dockerfilePath = name
 			break
@@ -204,44 +149,4 @@ func repoToName(gitURL string) string {
 		return "service"
 	}
 	return dnsName(name)
-}
-
-func dirToTar(dir string) (*bytes.Buffer, error) {
-	buf := new(bytes.Buffer)
-	tw := tar.NewWriter(buf)
-
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() && info.Name() == ".git" {
-			return filepath.SkipDir
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = f.Close() }()
-		if err := tw.WriteHeader(&tar.Header{
-			Name:    rel,
-			Size:    info.Size(),
-			Mode:    int64(info.Mode()),
-			ModTime: info.ModTime(),
-		}); err != nil {
-			return err
-		}
-		_, err = io.Copy(tw, f)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return buf, tw.Close()
 }

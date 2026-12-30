@@ -228,7 +228,7 @@ func resolveBuildSpec(_ context.Context, serviceName string, b *manifest.BuildSp
 	// Git context — clone and tar
 	if b.IsGitContext() {
 		gitURL, branch := b.GitURL()
-		tarBuf, err := BuildGitContext(gitURL, branch, gitToken)
+		tarBuf, err := BuildGitContext(gitURL, branch, gitToken, dockerfilePath)
 		if err != nil {
 			return nil, fmt.Errorf("git clone %q: %w", gitURL, err)
 		}

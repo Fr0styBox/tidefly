@@ -27,7 +27,7 @@ func (d *Runtime) BuildImage(ctx context.Context, tag string, dockerfile string)
 	return d.BuildImageFromContext(ctx, tag, "Dockerfile", buf)
 }
 
-func (d *Runtime) BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, buildCtx *bytes.Buffer) error {
+func (d *Runtime) BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, buildCtx io.Reader) error {
 	resp, err := d.client.ImageBuild(
 		ctx, buildCtx, build.ImageBuildOptions{
 			Tags:        []string{tag},

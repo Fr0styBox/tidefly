@@ -18,6 +18,9 @@ type CommandHandler struct {
 	stream agentpb.AgentService_ConnectClient
 	rt     *RuntimeClient
 
+	// runtime answers the calls of the plane.
+	runtime *remote.Server
+
 	// What the plane may still give up, by command ID.
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
@@ -28,8 +31,19 @@ func NewCommandHandler(cfg *config.Config, stream agentpb.AgentService_ConnectCl
 		cfg:     cfg,
 		stream:  stream,
 		rt:      rt,
+		runtime: remote.NewServer(rt.rt),
 		running: map[string]context.CancelFunc{},
 	}
+}
+
+// Close gives up what belongs to the connection.
+func (h *CommandHandler) Close() {
+	h.mu.Lock()
+	for _, cancel := range h.running {
+		cancel()
+	}
+	h.mu.Unlock()
+	h.runtime.Close()
 }
 
 func (h *CommandHandler) Handle(ctx context.Context, msg *agentpb.PlaneMessage) error {
@@ -121,7 +135,7 @@ func (h *CommandHandler) startRuntime(ctx context.Context, cmdID string, cmd *ag
 
 func (h *CommandHandler) handleRuntime(ctx context.Context, cmdID string, cmd *agentpb.CmdRuntime) {
 	result := &agentpb.RuntimeResult{CommandId: cmdID}
-	answer, err := remote.Serve(ctx, h.rt.rt, cmd.Method, cmd.Args)
+	answer, err := h.runtime.Serve(ctx, cmd.Method, cmd.Args)
 	if err != nil {
 		result.Error, result.ErrorKind = err.Error(), remote.Kind(err)
 	} else {

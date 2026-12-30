@@ -19,6 +19,8 @@ type request struct {
 	Dockerfile string                  `json:"dockerfile,omitempty"`
 	All        bool                    `json:"all,omitempty"`
 	Force      bool                    `json:"force,omitempty"`
+	Offset     int64                   `json:"offset,omitempty"`
+	Data       []byte                  `json:"data,omitempty"`
 	Priority   int                     `json:"priority,omitempty"`
 	Spec       *runtime.ContainerSpec  `json:"spec,omitempty"`
 	Link       *runtime.NetworkLink    `json:"link,omitempty"`
@@ -47,6 +49,9 @@ const (
 	methodContainerLogs    = "ContainerLogs"
 	methodContainerStats   = "ContainerStats"
 	methodBuildImage       = "BuildImage"
+	methodUploadContext    = "UploadContext"
+	methodBuildUpload      = "BuildUpload"
+	methodDiscardUpload    = "DiscardUpload"
 	methodInspectImage     = "InspectImage"
 	methodGetResources     = "GetResources"
 	methodUpdateResources  = "UpdateResources"
