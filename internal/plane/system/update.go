@@ -2,17 +2,14 @@ package system
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
 	"github.com/codifystudios/tidefly/internal/plane/selfupdate"
@@ -140,29 +137,23 @@ func (h *Handler) pullAndRestartAll(ctx context.Context, components []ComponentV
 
 func (h *Handler) pull(ctx context.Context, cli *client.Client, ref string) error {
 	h.publishProgress("pulling", "pulling "+ref)
-	rc, err := cli.ImagePull(ctx, ref, image.PullOptions{})
+	rc, err := cli.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rc.Close() }()
 	// Errors after the start of a pull only show in its output.
-	for dec := json.NewDecoder(rc); ; {
-		var msg struct {
-			Status string `json:"status"`
-			Error  string `json:"error"`
-		}
-		err := dec.Decode(&msg)
-		switch {
-		case errors.Is(err, io.EOF):
-			h.publishProgress("pulled", ref+" ready")
-			return nil
-		case err != nil:
+	for msg, err := range rc.JSONMessages(ctx) {
+		if err != nil {
 			return err
-		case msg.Error != "":
-			return errors.New(msg.Error)
+		}
+		if msg.Error != nil {
+			return errors.New(msg.Error.Message)
 		}
 		h.publishProgress("pulling", msg.Status)
 	}
+	h.publishProgress("pulled", ref+" ready")
+	return nil
 }
 
 func (h *Handler) publishProgress(step, message string) {

@@ -10,26 +10,25 @@ import (
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	"github.com/docker/docker/api/types/container"
-	dockerfilters "github.com/docker/docker/api/types/filters"
-	dockerimage "github.com/docker/docker/api/types/image"
+	"github.com/moby/moby/api/types/jsonstream"
+	"github.com/moby/moby/client"
 )
 
 func (d *Runtime) ListImages(ctx context.Context) ([]runtime.Image, error) {
-	list, err := d.client.ImageList(ctx, dockerimage.ListOptions{Filters: dockerfilters.Args{}})
+	list, err := d.client.ImageList(ctx, client.ImageListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("docker list images: %w", err)
 	}
 	internalImages := map[string]bool{}
-	if all, err := d.client.ContainerList(ctx, container.ListOptions{All: true}); err == nil {
-		for _, ct := range all {
+	if all, err := d.client.ContainerList(ctx, client.ContainerListOptions{All: true}); err == nil {
+		for _, ct := range all.Items {
 			if ct.Labels[runtime.LabelInternal] == runtime.LabelTrue {
 				internalImages[normalizeImageRef(ct.Image)] = true
 			}
 		}
 	}
-	result := make([]runtime.Image, 0, len(list))
-	for _, img := range list {
+	result := make([]runtime.Image, 0, len(list.Items))
+	for _, img := range list.Items {
 		if !hasRealTag(img.RepoTags) || isInternalImage(img.RepoTags, internalImages) {
 			continue
 		}
@@ -50,7 +49,7 @@ func (d *Runtime) ListImages(ctx context.Context) ([]runtime.Image, error) {
 }
 
 func (d *Runtime) DeleteImage(ctx context.Context, id string, force bool) error {
-	_, err := d.client.ImageRemove(ctx, id, dockerimage.RemoveOptions{Force: force})
+	_, err := d.client.ImageRemove(ctx, id, client.ImageRemoveOptions{Force: force})
 	return err
 }
 
@@ -83,26 +82,32 @@ func (d *Runtime) InspectImage(ctx context.Context, tag string) (*runtime.ImageI
 	if err != nil {
 		return nil, fmt.Errorf("docker inspect image %q: %w", tag, err)
 	}
-	return &runtime.ImageInspect{
-		Cmd:        inspect.Config.Cmd,
-		Entrypoint: inspect.Config.Entrypoint,
-	}, nil
+	result := &runtime.ImageInspect{}
+	if c := inspect.Config; c != nil {
+		result.Cmd, result.Entrypoint = c.Cmd, c.Entrypoint
+	}
+	return result, nil
 }
 
-// pullError returns the failure a pull reports in its output.
-func pullError(r io.Reader) error {
+// streamError returns the failure a pull or build reports in its output. Newer
+// daemons only word it in errorDetail.
+func streamError(r io.Reader) error {
 	dec := json.NewDecoder(r)
 	for {
 		var line struct {
-			Error string `json:"error"`
+			jsonstream.Message
+			Text string `json:"error"`
 		}
 		if err := dec.Decode(&line); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
 			return err
 		}
-		if line.Error != "" {
-			return errors.New(line.Error)
+		if line.Error != nil && line.Error.Message != "" {
+			return errors.New(line.Error.Message)
+		}
+		if line.Text != "" {
+			return errors.New(line.Text)
 		}
 	}
 }

@@ -5,7 +5,8 @@ import (
 	"fmt"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	dockercontainer "github.com/docker/docker/api/types/container"
+	dockercontainer "github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 )
 
 func (d *Runtime) UpdateResources(
@@ -13,11 +14,12 @@ func (d *Runtime) UpdateResources(
 	containerID string,
 	cfg runtime.ResourceConfig,
 ) (*runtime.UpdateResult, error) {
-	info, err := d.client.ContainerInspect(ctx, containerID)
+	found, err := d.client.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("inspect container: %w", err)
 	}
 
+	info := found.Container
 	result := &runtime.UpdateResult{}
 	needsRestart := false
 
@@ -28,7 +30,7 @@ func (d *Runtime) UpdateResources(
 		needsRestart = true
 	}
 
-	updateConfig := dockercontainer.UpdateConfig{}
+	updateConfig := client.ContainerUpdateOptions{}
 	resources := dockercontainer.Resources{}
 
 	if cfg.CPUCores > 0 {
@@ -66,7 +68,7 @@ func (d *Runtime) UpdateResources(
 	}
 
 	if cfg.RestartPolicy != "" {
-		updateConfig.RestartPolicy = dockercontainer.RestartPolicy{
+		updateConfig.RestartPolicy = &dockercontainer.RestartPolicy{
 			Name:              dockercontainer.RestartPolicyMode(cfg.RestartPolicy),
 			MaximumRetryCount: cfg.MaxRetries,
 		}
@@ -80,15 +82,15 @@ func (d *Runtime) UpdateResources(
 		result.Applied = append(result.Applied, "autoscaling=on")
 	}
 
-	updateConfig.Resources = resources
+	updateConfig.Resources = &resources
 
 	if _, err := d.client.ContainerUpdate(ctx, containerID, updateConfig); err != nil {
 		return nil, fmt.Errorf("update container resources: %w", err)
 	}
 
 	if needsRestart && info.State.Running {
-		if err := d.client.ContainerRestart(
-			ctx, containerID, dockercontainer.StopOptions{Timeout: new(10)},
+		if _, err := d.client.ContainerRestart(
+			ctx, containerID, client.ContainerRestartOptions{Timeout: new(10)},
 		); err != nil {
 			return nil, fmt.Errorf("restart container after memory reduction: %w", err)
 		}
@@ -99,12 +101,12 @@ func (d *Runtime) UpdateResources(
 }
 
 func (d *Runtime) GetResources(ctx context.Context, containerID string) (*runtime.ResourceConfig, error) {
-	info, err := d.client.ContainerInspect(ctx, containerID)
+	found, err := d.client.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("inspect container: %w", err)
 	}
 
-	hc := info.HostConfig
+	hc := found.Container.HostConfig
 	cfg := &runtime.ResourceConfig{}
 
 	if hc.NanoCPUs > 0 {
@@ -135,11 +137,12 @@ func (d *Runtime) fitCPUs(ctx context.Context, r runtime.Resources) (cpus float6
 	if r.CPUs == 0 && r.CPUShares == 0 {
 		return 0, 0, nil
 	}
-	info, err := d.client.Info(ctx)
+	found, err := d.client.Info(ctx, client.InfoOptions{})
 	if err != nil {
 		return 0, 0, fmt.Errorf("docker info: %w", err)
 	}
-	return min(r.CPUs, float64(info.NCPU)), min(r.CPUShares, int64(info.NCPU)*1024), nil
+	ncpu := found.Info.NCPU
+	return min(r.CPUs, float64(ncpu)), min(r.CPUShares, int64(ncpu)*1024), nil
 }
 
 // unlimited words the removal of a bound. Docker cannot lift one from a

@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/mount"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/client"
 )
 
 // Flag makes the plane binary finish an update instead of serving.
@@ -24,10 +24,11 @@ const (
 // HandOver lets a helper container replace the container called name, which is
 // the one this process runs in and therefore cannot swap itself.
 func HandOver(ctx context.Context, cli *client.Client, name, image string) error {
-	self, err := cli.ContainerInspect(ctx, name)
+	found, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
 		return fmt.Errorf("inspect %q: %w", name, err)
 	}
+	self := found.Container
 	// Where the socket is on the host differs: rootless, Podman.
 	source := ""
 	for _, m := range self.Mounts {
@@ -41,22 +42,22 @@ func HandOver(ctx context.Context, cli *client.Client, name, image string) error
 	helper := name + "_updater"
 	// The one of the last update stays until now, for its log. A running one
 	// makes the create below fail.
-	_ = cli.ContainerRemove(ctx, helper, container.RemoveOptions{})
-	created, err := cli.ContainerCreate(ctx, &container.Config{
+	_, _ = cli.ContainerRemove(ctx, helper, client.ContainerRemoveOptions{})
+	created, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Name: helper, Config: &container.Config{
 		Image:      image,
 		Entrypoint: []string{"/app/tidefly-plane", Flag},
 		Env:        []string{envContainer + "=" + name, envImage + "=" + image},
 		Labels:     map[string]string{"tidefly.internal": "true"},
 		// The image checks the health of a plane, which this is not.
 		Healthcheck: &container.HealthConfig{Test: []string{"NONE"}},
-	}, &container.HostConfig{
+	}, HostConfig: &container.HostConfig{
 		SecurityOpt: self.HostConfig.SecurityOpt,
 		Mounts:      []mount.Mount{{Type: mount.TypeBind, Source: source, Target: socket}},
-	}, nil, nil, helper)
+	}})
 	if err != nil {
 		return fmt.Errorf("create the updater: %w", err)
 	}
-	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+	if _, err := cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start the updater: %w", err)
 	}
 	return nil

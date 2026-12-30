@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	"gorm.io/gorm"
 )
 
@@ -16,13 +16,13 @@ type Runtime struct {
 }
 
 func New(socketPath string, db *gorm.DB) (*Runtime, error) {
-	opts := []client.Opt{client.WithAPIVersionNegotiation()}
+	var opts []client.Opt
 	if socketPath != "" {
 		opts = append(opts, client.WithHost("unix://"+socketPath))
 	} else {
 		opts = append(opts, client.FromEnv)
 	}
-	c, err := client.NewClientWithOpts(opts...)
+	c, err := client.New(opts...)
 	if err != nil {
 		return nil, fmt.Errorf("docker client: %w", err)
 	}

@@ -7,7 +7,7 @@ import (
 	"io"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/client"
 )
 
 func (d *Runtime) ExecAttach(ctx context.Context, containerID string, ws runtime.ExecConn) error {
@@ -17,24 +17,24 @@ func (d *Runtime) ExecAttach(ctx context.Context, containerID string, ws runtime
 		cmd = []string{"redis-cli", "-i"}
 	}
 
-	execResp, err := d.client.ContainerExecCreate(ctx, containerID, container.ExecOptions{
+	execResp, err := d.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		AttachStdin:  true,
 		AttachStdout: true,
 		AttachStderr: true,
-		Tty:          true,
+		TTY:          true,
 		Cmd:          cmd,
 	})
 	if err != nil {
 		return fmt.Errorf("exec create: %w", err)
 	}
 
-	resp, err := d.client.ContainerExecAttach(ctx, execResp.ID, container.ExecStartOptions{Tty: true})
+	resp, err := d.client.ExecAttach(ctx, execResp.ID, client.ExecAttachOptions{TTY: true})
 	if err != nil {
 		return fmt.Errorf("exec attach: %w", err)
 	}
 	defer resp.Close()
 
-	_ = d.client.ContainerExecResize(ctx, execResp.ID, container.ResizeOptions{Width: 80, Height: 24})
+	_, _ = d.client.ExecResize(ctx, execResp.ID, client.ExecResizeOptions{Width: 80, Height: 24})
 
 	shellInfo, _ := json.Marshal(runtime.ExecMessage{Type: "shell", Data: shell})
 	_ = ws.WriteMessage(runtime.WSText, shellInfo)
@@ -86,7 +86,7 @@ func (d *Runtime) ExecAttach(ctx context.Context, containerID string, ws runtime
 				}
 			case "resize":
 				if msg.Cols > 0 && msg.Rows > 0 {
-					_ = d.client.ContainerExecResize(ctx, execResp.ID, container.ResizeOptions{
+					_, _ = d.client.ExecResize(ctx, execResp.ID, client.ExecResizeOptions{
 						Width:  msg.Cols,
 						Height: msg.Rows,
 					})
@@ -113,7 +113,7 @@ func (d *Runtime) detectShell(ctx context.Context, containerID string) string {
 }
 
 func (d *Runtime) canExec(ctx context.Context, containerID string, binary string) bool {
-	execResp, err := d.client.ContainerExecCreate(ctx, containerID, container.ExecOptions{
+	execResp, err := d.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		AttachStdout: true,
 		AttachStderr: true,
 		Cmd:          []string{binary, "-c", "exit 0"},
@@ -121,14 +121,14 @@ func (d *Runtime) canExec(ctx context.Context, containerID string, binary string
 	if err != nil {
 		return false
 	}
-	resp, err := d.client.ContainerExecAttach(ctx, execResp.ID, container.ExecStartOptions{})
+	resp, err := d.client.ExecAttach(ctx, execResp.ID, client.ExecAttachOptions{})
 	if err != nil {
 		return false
 	}
 	// The exit code is set once the output has ended.
 	_, _ = io.Copy(io.Discard, resp.Reader)
 	resp.Close()
-	inspect, err := d.client.ContainerExecInspect(ctx, execResp.ID)
+	inspect, err := d.client.ExecInspect(ctx, execResp.ID, client.ExecInspectOptions{})
 	if err != nil {
 		return false
 	}

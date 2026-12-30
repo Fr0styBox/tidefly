@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/client"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
@@ -12,12 +12,12 @@ import (
 // ListAllContainers returns every container on the host, including those
 // marked internal. Used for port-conflict detection.
 func (d *Runtime) ListAllContainers(ctx context.Context) ([]runtime.Container, error) {
-	list, err := d.client.ContainerList(ctx, container.ListOptions{All: true})
+	list, err := d.client.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
 		return nil, fmt.Errorf("docker list all containers: %w", err)
 	}
-	result := make([]runtime.Container, 0, len(list))
-	for _, c := range list {
+	result := make([]runtime.Container, 0, len(list.Items))
+	for _, c := range list.Items {
 		name := ""
 		if len(c.Names) > 0 {
 			name = c.Names[0][1:]
@@ -27,7 +27,7 @@ func (d *Runtime) ListAllContainers(ctx context.Context) ([]runtime.Container, e
 				ID:     c.ID, // full ID for reliable Inspect
 				Name:   name,
 				Image:  c.Image,
-				State:  c.State,
+				State:  string(c.State),
 				Labels: c.Labels,
 			},
 		)

@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	dockerevents "github.com/docker/docker/api/types/events"
-	dockerfilters "github.com/docker/docker/api/types/filters"
+	dockerevents "github.com/moby/moby/api/types/events"
+	"github.com/moby/moby/client"
 )
 
 var relevantActions = map[dockerevents.Action]runtime.ContainerEventType{
@@ -26,10 +26,8 @@ func (d *Runtime) EventStream(ctx context.Context) (<-chan runtime.ContainerEven
 	out := make(chan runtime.ContainerEvent, 32)
 	errc := make(chan error, 1)
 
-	f := dockerfilters.NewArgs()
-	f.Add("type", "container")
-
-	msgCh, errCh := d.client.Events(ctx, dockerevents.ListOptions{Filters: f})
+	stream := d.client.Events(ctx, client.EventsListOptions{Filters: client.Filters{}.Add("type", "container")})
+	msgCh, errCh := stream.Messages, stream.Err
 
 	go func() {
 		defer close(out)

@@ -4,12 +4,10 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 
-	"github.com/docker/docker/api/types/build"
+	"github.com/moby/moby/client"
 )
 
 func (d *Runtime) BuildImage(ctx context.Context, tag string, dockerfile string) error {
@@ -29,7 +27,7 @@ func (d *Runtime) BuildImage(ctx context.Context, tag string, dockerfile string)
 
 func (d *Runtime) BuildImageFromContext(ctx context.Context, tag string, dockerfilePath string, buildCtx io.Reader) error {
 	resp, err := d.client.ImageBuild(
-		ctx, buildCtx, build.ImageBuildOptions{
+		ctx, buildCtx, client.ImageBuildOptions{
 			Tags:        []string{tag},
 			Dockerfile:  dockerfilePath,
 			Remove:      true,
@@ -42,18 +40,8 @@ func (d *Runtime) BuildImageFromContext(ctx context.Context, tag string, dockerf
 	defer func() { _ = resp.Body.Close() }()
 
 	// A failed step only shows in the output.
-	dec := json.NewDecoder(resp.Body)
-	for {
-		var line struct {
-			Error string `json:"error"`
-		}
-		if err := dec.Decode(&line); errors.Is(err, io.EOF) {
-			return nil
-		} else if err != nil {
-			return fmt.Errorf("docker build %q: %w", tag, err)
-		}
-		if line.Error != "" {
-			return fmt.Errorf("docker build %q: %s", tag, line.Error)
-		}
+	if err := streamError(resp.Body); err != nil {
+		return fmt.Errorf("docker build %q: %w", tag, err)
 	}
+	return nil
 }

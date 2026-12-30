@@ -6,16 +6,16 @@ import (
 	"time"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
-	dockervolume "github.com/docker/docker/api/types/volume"
+	"github.com/moby/moby/client"
 )
 
 func (d *Runtime) ListVolumes(ctx context.Context) ([]runtime.Volume, error) {
-	resp, err := d.client.VolumeList(ctx, dockervolume.ListOptions{})
+	resp, err := d.client.VolumeList(ctx, client.VolumeListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("docker list volumes: %w", err)
 	}
-	result := make([]runtime.Volume, 0, len(resp.Volumes))
-	for _, v := range resp.Volumes {
+	result := make([]runtime.Volume, 0, len(resp.Items))
+	for _, v := range resp.Items {
 		if v.Labels[runtime.LabelInternal] == runtime.LabelTrue {
 			continue
 		}
@@ -35,7 +35,7 @@ func (d *Runtime) ListVolumes(ctx context.Context) ([]runtime.Volume, error) {
 
 func (d *Runtime) CreateVolume(ctx context.Context, name string) error {
 	_, err := d.client.VolumeCreate(
-		ctx, dockervolume.CreateOptions{
+		ctx, client.VolumeCreateOptions{
 			Name:   name,
 			Labels: map[string]string{runtime.LabelManaged: runtime.LabelTrue},
 		},
@@ -44,5 +44,6 @@ func (d *Runtime) CreateVolume(ctx context.Context, name string) error {
 }
 
 func (d *Runtime) DeleteVolume(ctx context.Context, name string) error {
-	return d.client.VolumeRemove(ctx, name, false)
+	_, err := d.client.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
+	return err
 }

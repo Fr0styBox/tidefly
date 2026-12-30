@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/moby/moby/client"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/host"
@@ -14,19 +15,20 @@ import (
 func (d *Runtime) Type() runtime.RuntimeType { return runtime.RuntimeDocker }
 
 func (d *Runtime) Ping(ctx context.Context) error {
-	_, err := d.client.Ping(ctx)
+	_, err := d.client.Ping(ctx, client.PingOptions{})
 	return err
 }
 
 func (d *Runtime) SystemInfo(ctx context.Context) (runtime.SystemInfo, error) {
-	info, err := d.client.Info(ctx)
+	found, err := d.client.Info(ctx, client.InfoOptions{})
 	if err != nil {
 		return runtime.SystemInfo{}, fmt.Errorf("docker info: %w", err)
 	}
-	ver, err := d.client.ServerVersion(ctx)
+	ver, err := d.client.ServerVersion(ctx, client.ServerVersionOptions{})
 	if err != nil {
 		return runtime.SystemInfo{}, fmt.Errorf("docker version: %w", err)
 	}
+	info := found.Info
 	si := runtime.SystemInfo{
 		RuntimeType:    runtime.RuntimeDocker,
 		Version:        ver.Version,

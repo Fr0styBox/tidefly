@@ -3,16 +3,16 @@ package selfupdate_test
 import (
 	"cmp"
 	"context"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/go-connections/nat"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime/docker"
@@ -24,6 +24,8 @@ const (
 	name = "vt-swap"
 	port = "28765"
 )
+
+var web = network.MustParsePort("80/tcp")
 
 // open connects to the runtime named by TEST_RUNTIME, both ways.
 func open(t *testing.T) (*client.Client, runtime.Runtime) {
@@ -50,7 +52,7 @@ func open(t *testing.T) (*client.Client, runtime.Runtime) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cli, err := client.NewClientWithOpts(client.WithHost("unix://"+socket), client.WithAPIVersionNegotiation())
+	cli, err := client.New(client.WithHost("unix://" + socket))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +61,11 @@ func open(t *testing.T) (*client.Client, runtime.Runtime) {
 
 func inspect(ctx context.Context, t *testing.T, cli *client.Client) container.InspectResponse {
 	t.Helper()
-	c, err := cli.ContainerInspect(ctx, name)
+	c, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return c.Container
 }
 
 func TestSwap(t *testing.T) {
@@ -72,10 +74,10 @@ func TestSwap(t *testing.T) {
 	networks := []string{"vt-swap-a", "vt-swap-b"}
 	remove := func() {
 		for _, c := range []string{name, name + "_old"} {
-			_ = cli.ContainerRemove(ctx, c, container.RemoveOptions{Force: true})
+			_, _ = cli.ContainerRemove(ctx, c, client.ContainerRemoveOptions{Force: true})
 		}
 		for _, n := range networks {
-			_ = cli.NetworkRemove(ctx, n)
+			_, _ = cli.NetworkRemove(ctx, n, client.NetworkRemoveOptions{})
 		}
 		for _, tag := range []string{"1", "2", "sick", "bad", "broken"} {
 			_ = rt.DeleteImage(ctx, "localhost/vt-swap:"+tag, true)
@@ -95,30 +97,30 @@ func TestSwap(t *testing.T) {
 		}
 	}
 	for _, n := range networks {
-		if _, err := cli.NetworkCreate(ctx, n, network.CreateOptions{Driver: "bridge"}); err != nil {
+		if _, err := cli.NetworkCreate(ctx, n, client.NetworkCreateOptions{Driver: "bridge"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	created, err := cli.ContainerCreate(ctx, &container.Config{
+	created, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Config: &container.Config{
 		Image: "localhost/vt-swap:1", Env: []string{"OWN=yes"}, Labels: map[string]string{"own": "yes"},
-		ExposedPorts: nat.PortSet{"80/tcp": {}},
+		ExposedPorts: network.PortSet{web: {}},
 		Healthcheck: &container.HealthConfig{
 			Test: []string{"CMD-SHELL", `test "$VERSION" != sick`}, Interval: time.Second, Retries: 2,
 		},
-	}, &container.HostConfig{
+	}, HostConfig: &container.HostConfig{
 		NetworkMode:   container.NetworkMode(networks[0]),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
-		PortBindings:  nat.PortMap{"80/tcp": {{HostIP: "127.0.0.1", HostPort: port}}},
-	}, &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
+		PortBindings:  network.PortMap{web: {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: port}}},
+	}, NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
 		networks[0]: {Aliases: []string{"vt-alias"}},
-	}}, nil, name)
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.NetworkConnect(ctx, networks[1], created.ID, nil); err != nil {
+	if _, err := cli.NetworkConnect(ctx, networks[1], client.NetworkConnectOptions{Container: created.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+	if _, err := cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,7 +129,7 @@ func TestSwap(t *testing.T) {
 	}
 	next := inspect(ctx, t, cli)
 	checkSwapped(t, next, networks)
-	if _, err := cli.ContainerInspect(ctx, name+"_old"); err == nil {
+	if _, err := cli.ContainerInspect(ctx, name+"_old", client.ContainerInspectOptions{}); err == nil {
 		t.Error("the old container is left")
 	}
 
@@ -164,7 +166,7 @@ func checkSwapped(t *testing.T, c container.InspectResponse, networks []string) 
 	if e := c.NetworkSettings.Networks[networks[0]]; e == nil || !slices.Contains(e.Aliases, "vt-alias") {
 		t.Error("the alias is gone")
 	}
-	if b := c.HostConfig.PortBindings["80/tcp"]; len(b) != 1 || b[0].HostPort != port {
+	if b := c.HostConfig.PortBindings[web]; len(b) != 1 || b[0].HostPort != port {
 		t.Errorf("ports: %v", c.HostConfig.PortBindings)
 	}
 	if c.HostConfig.RestartPolicy.Name != container.RestartPolicyUnlessStopped {

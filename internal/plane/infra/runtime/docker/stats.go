@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
+	"github.com/moby/moby/client"
 )
 
 type statsSample struct {
@@ -48,7 +49,7 @@ type cpuStats struct {
 
 func (d *Runtime) ContainerStats(ctx context.Context, id string) (runtime.Stats, error) {
 	// Without streaming the daemon waits for a second sample by itself.
-	resp, err := d.client.ContainerStats(ctx, id, false)
+	resp, err := d.client.ContainerStats(ctx, id, client.ContainerStatsOptions{IncludePreviousSample: true})
 	if err != nil {
 		return runtime.Stats{}, fmt.Errorf("docker stats: %w", err)
 	}

@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 )
 
 const (
@@ -25,42 +25,43 @@ const (
 
 // Client returns a client for the socket of the runtime, as DOCKER_HOST names it.
 func Client() (*client.Client, error) {
-	return client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	return client.New(client.FromEnv)
 }
 
 // Swap replaces the container called name with one of image that is set up the
 // same way. Only one of the two runs at a time. A new one that does not get
 // healthy is removed, and the old one serves again.
 func Swap(ctx context.Context, cli *client.Client, name, image string) error {
-	old, err := cli.ContainerInspect(ctx, name)
+	found, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
 		return fmt.Errorf("inspect %q: %w", name, err)
 	}
+	old := found.Container
 	config, networks, err := successor(ctx, cli, old, image)
 	if err != nil {
 		return err
 	}
 	kept := name + keptSuffix
 	// Left over from an update that was cut off; the running one has the name.
-	_ = cli.ContainerRemove(ctx, kept, container.RemoveOptions{Force: true})
+	_, _ = cli.ContainerRemove(ctx, kept, client.ContainerRemoveOptions{Force: true})
 
-	if err := cli.ContainerStop(ctx, old.ID, container.StopOptions{Timeout: new(stopSeconds)}); err != nil {
+	if _, err := cli.ContainerStop(ctx, old.ID, client.ContainerStopOptions{Timeout: new(stopSeconds)}); err != nil {
 		// It may be down all the same.
 		return errors.Join(fmt.Errorf("stop %q: %w", name, err), revive(context.WithoutCancel(ctx), cli, old.ID))
 	}
 	// From here on the old one has to come back, whatever happens to ctx.
 	after := context.WithoutCancel(ctx)
-	if err := cli.ContainerRename(after, old.ID, kept); err != nil {
+	if _, err := cli.ContainerRename(after, old.ID, client.ContainerRenameOptions{NewName: kept}); err != nil {
 		return errors.Join(fmt.Errorf("rename %q: %w", name, err), revive(after, cli, old.ID))
 	}
 
 	err = start(ctx, cli, name, config, old.HostConfig, networks)
 	if err == nil {
-		_ = cli.ContainerRemove(after, old.ID, container.RemoveOptions{Force: true})
+		_, _ = cli.ContainerRemove(after, old.ID, client.ContainerRemoveOptions{Force: true})
 		return nil
 	}
-	removed := cli.ContainerRemove(after, name, container.RemoveOptions{Force: true})
-	back := cli.ContainerRename(after, old.ID, name)
+	_, removed := cli.ContainerRemove(after, name, client.ContainerRemoveOptions{Force: true})
+	_, back := cli.ContainerRename(after, old.ID, client.ContainerRenameOptions{NewName: name})
 	if back == nil {
 		back = revive(after, cli, old.ID)
 	} else {
@@ -76,7 +77,7 @@ func Swap(ctx context.Context, cli *client.Client, name, image string) error {
 // that failed to start only after a moment.
 func revive(ctx context.Context, cli *client.Client, id string) error {
 	for deadline := time.Now().Add(reviveWait); ; {
-		err := cli.ContainerStart(ctx, id, container.StartOptions{})
+		_, err := cli.ContainerStart(ctx, id, client.ContainerStartOptions{})
 		if err == nil || time.Now().After(deadline) {
 			return err
 		}
@@ -89,14 +90,16 @@ func start(
 	ctx context.Context, cli *client.Client, name string,
 	config *container.Config, host *container.HostConfig, networks []endpoint,
 ) error {
-	created, err := cli.ContainerCreate(ctx, config, host, first(host, networks), nil, name)
+	created, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name: name, Config: config, HostConfig: host, NetworkingConfig: first(host, networks),
+	})
 	if err != nil {
 		return fmt.Errorf("create %q: %w", name, err)
 	}
 	if err := join(ctx, cli, created.ID, host, networks); err != nil {
 		return err
 	}
-	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+	if _, err := cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start %q: %w", name, err)
 	}
 	return await(ctx, cli, created.ID)
@@ -106,11 +109,11 @@ func await(ctx context.Context, cli *client.Client, id string) error {
 	deadline := time.Now().Add(healthWait)
 	var since time.Time
 	for {
-		c, err := cli.ContainerInspect(ctx, id)
+		found, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 		if err != nil {
 			return fmt.Errorf("inspect the new container: %w", err)
 		}
-		state := c.State
+		state := found.Container.State
 		switch {
 		case !state.Running || state.Restarting:
 			return fmt.Errorf("the new container stopped with exit code %d", state.ExitCode)

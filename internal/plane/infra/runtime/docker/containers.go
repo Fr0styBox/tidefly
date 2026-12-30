@@ -4,25 +4,25 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/netip"
 	"strconv"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	dockermount "github.com/docker/docker/api/types/mount"
-	dockernetwork "github.com/docker/docker/api/types/network"
-	"github.com/docker/go-connections/nat"
+	"github.com/moby/moby/api/types/container"
+	dockermount "github.com/moby/moby/api/types/mount"
+	dockernetwork "github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 
 	"github.com/codifystudios/tidefly/internal/plane/infra/runtime"
 )
 
 func (d *Runtime) ListContainers(ctx context.Context, all bool) ([]runtime.Container, error) {
-	list, err := d.client.ContainerList(ctx, container.ListOptions{All: all})
+	list, err := d.client.ContainerList(ctx, client.ContainerListOptions{All: all})
 	if err != nil {
 		return nil, fmt.Errorf("docker list containers: %w", err)
 	}
-	result := make([]runtime.Container, 0, len(list))
-	for _, c := range list {
+	result := make([]runtime.Container, 0, len(list.Items))
+	for _, c := range list.Items {
 		if c.Labels[runtime.LabelInternal] == runtime.LabelTrue {
 			continue
 		}
@@ -34,7 +34,7 @@ func (d *Runtime) ListContainers(ctx context.Context, all bool) ([]runtime.Conta
 		for _, p := range c.Ports {
 			ports = append(
 				ports, runtime.Port{
-					HostIP:        p.IP,
+					HostIP:        address(p.IP),
 					HostPort:      p.PublicPort,
 					ContainerPort: p.PrivatePort,
 					Protocol:      p.Type,
@@ -62,8 +62,8 @@ func (d *Runtime) ListContainers(ctx context.Context, all bool) ([]runtime.Conta
 				ID:       c.ID[:12],
 				Name:     name,
 				Image:    c.Image,
-				Status:   mapStatus(c.State),
-				State:    c.State,
+				Status:   mapStatus(string(c.State)),
+				State:    string(c.State),
 				Created:  time.Unix(c.Created, 0),
 				Ports:    ports,
 				Labels:   c.Labels,
@@ -76,17 +76,18 @@ func (d *Runtime) ListContainers(ctx context.Context, all bool) ([]runtime.Conta
 }
 
 func (d *Runtime) GetContainer(ctx context.Context, id string) (*runtime.ContainerDetails, error) {
-	inspect, err := d.client.ContainerInspect(ctx, id)
+	found, err := d.client.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("docker inspect container: %w", err)
 	}
+	inspect := found.Container
 	created, _ := time.Parse(time.RFC3339Nano, inspect.Created)
 	name := inspect.Name
 	if len(name) > 0 && name[0] == '/' {
 		name = name[1:]
 	}
 	ports := make([]runtime.Port, 0)
-	for containerPort, bindings := range (map[nat.Port][]nat.PortBinding)(inspect.NetworkSettings.Ports) {
+	for containerPort, bindings := range inspect.NetworkSettings.Ports {
 		for _, b := range bindings {
 			p, err := strconv.ParseUint(b.HostPort, 10, 16)
 			if err != nil {
@@ -94,10 +95,10 @@ func (d *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 			}
 			ports = append(
 				ports, runtime.Port{
-					HostIP:        b.HostIP,
+					HostIP:        address(b.HostIP),
 					HostPort:      uint16(p),
-					ContainerPort: uint16(containerPort.Int()),
-					Protocol:      containerPort.Proto(),
+					ContainerPort: containerPort.Num(),
+					Protocol:      string(containerPort.Proto()),
 				},
 			)
 		}
@@ -121,8 +122,8 @@ func (d *Runtime) GetContainer(ctx context.Context, id string) (*runtime.Contain
 			ID:      inspect.ID[:12],
 			Name:    name,
 			Image:   inspect.Config.Image,
-			Status:  mapStatus(inspect.State.Status),
-			State:   inspect.State.Status,
+			Status:  mapStatus(string(inspect.State.Status)),
+			State:   string(inspect.State.Status),
 			Created: created,
 			Ports:   ports,
 			Labels:  inspect.Config.Labels,
@@ -146,13 +147,13 @@ func (d *Runtime) PullImage(ctx context.Context, ref string) error {
 
 // RefreshImage asks the registry even if the image is there.
 func (d *Runtime) RefreshImage(ctx context.Context, ref string) error {
-	reader, err := d.client.ImagePull(ctx, ref, image.PullOptions{})
+	reader, err := d.client.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return fmt.Errorf("docker pull image %q: %w", ref, err)
 	}
 	defer func() { _ = reader.Close() }()
 	// Errors after the start of a pull only show in its output.
-	if err := pullError(reader); err != nil {
+	if err := streamError(reader); err != nil {
 		return fmt.Errorf("docker pull image %q: %w", ref, err)
 	}
 	return nil
@@ -169,19 +170,23 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	}
 
 	// Port bindings
-	portBindings := nat.PortMap{}
-	exposedPorts := nat.PortSet{}
+	portBindings := dockernetwork.PortMap{}
+	exposedPorts := dockernetwork.PortSet{}
 	for _, p := range spec.Ports {
 		proto := p.Protocol
 		if proto == "" {
 			proto = "tcp"
 		}
-		cp := nat.Port(fmt.Sprintf("%d/%s", p.ContainerPort, proto))
-		host := "0.0.0.0"
-		if p.DualStack {
-			host = ""
+		cp, err := dockernetwork.ParsePort(fmt.Sprintf("%d/%s", p.ContainerPort, proto))
+		if err != nil {
+			return fmt.Errorf("container port: %w", err)
 		}
-		portBindings[cp] = []nat.PortBinding{{HostIP: host, HostPort: p.HostPort}}
+		// Without an address the port is published for IPv4 and IPv6.
+		host := netip.IPv4Unspecified()
+		if p.DualStack {
+			host = netip.Addr{}
+		}
+		portBindings[cp] = []dockernetwork.PortBinding{{HostIP: host, HostPort: p.HostPort}}
 		exposedPorts[cp] = struct{}{}
 	}
 
@@ -230,9 +235,9 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		return err
 	}
 
-	resp, err := d.client.ContainerCreate(
-		ctx,
-		&container.Config{
+	resp, err := d.client.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name: spec.Name,
+		Config: &container.Config{
 			Image:        spec.Image,
 			Env:          spec.Env,
 			Labels:       spec.Labels,
@@ -240,7 +245,7 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 			Healthcheck:  hc,
 			Cmd:          cmd,
 		},
-		&container.HostConfig{
+		HostConfig: &container.HostConfig{
 			Resources: container.Resources{
 				Memory:            spec.Resources.Memory,
 				MemoryReservation: spec.Resources.MemoryReservation,
@@ -252,14 +257,12 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(restart)},
 			NetworkMode:   container.NetworkMode(spec.Network),
 		},
-		&dockernetwork.NetworkingConfig{
+		NetworkingConfig: &dockernetwork.NetworkingConfig{
 			EndpointsConfig: map[string]*dockernetwork.EndpointSettings{
 				spec.Network: {Aliases: aliases(spec.Alias)},
 			},
 		},
-		nil,
-		spec.Name,
-	)
+	})
 	if err != nil {
 		return fmt.Errorf("docker create container %q: %w", spec.Name, err)
 	}
@@ -268,7 +271,7 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 	defer func() {
 		// A container that did not come up would be in the way of the next try.
 		if !started {
-			_ = d.client.ContainerRemove(context.WithoutCancel(ctx), resp.ID, container.RemoveOptions{Force: true})
+			_, _ = d.client.ContainerRemove(context.WithoutCancel(ctx), resp.ID, client.ContainerRemoveOptions{Force: true})
 		}
 	}()
 
@@ -285,7 +288,7 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 		}
 	}
 
-	if err := d.client.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+	if _, err := d.client.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("docker start container %q: %w", spec.Name, err)
 	}
 	started = true
@@ -293,30 +296,35 @@ func (d *Runtime) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 }
 
 func (d *Runtime) StartContainer(ctx context.Context, id string) error {
-	return d.client.ContainerStart(ctx, id, container.StartOptions{})
+	_, err := d.client.ContainerStart(ctx, id, client.ContainerStartOptions{})
+	return err
 }
 
 func (d *Runtime) StopContainer(ctx context.Context, id string, opts runtime.StopOptions) error {
-	return d.client.ContainerStop(ctx, id, container.StopOptions{Timeout: opts.Timeout})
+	_, err := d.client.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: opts.Timeout})
+	return err
 }
 
 func (d *Runtime) RestartContainer(ctx context.Context, id string, opts runtime.StopOptions) error {
-	return d.client.ContainerRestart(ctx, id, container.StopOptions{Timeout: opts.Timeout})
+	_, err := d.client.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: opts.Timeout})
+	return err
 }
 
 func (d *Runtime) DeleteContainer(ctx context.Context, id string, force bool) error {
 	// A forced removal reports no stop, only the death of what still ran.
 	if force {
-		if in, err := d.client.ContainerInspect(ctx, id); err == nil && in.State != nil && in.State.Running {
+		found, err := d.client.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		if in := found.Container; err == nil && in.State != nil && in.State.Running {
 			d.asked.Mark(in.ID)
 		}
 	}
-	return d.client.ContainerRemove(ctx, id, container.RemoveOptions{Force: force})
+	_, err := d.client.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: force})
+	return err
 }
 
 func (d *Runtime) ContainerLogs(ctx context.Context, id string, opts runtime.LogOptions) (io.ReadCloser, error) {
 	return d.client.ContainerLogs(
-		ctx, id, container.LogsOptions{
+		ctx, id, client.ContainerLogsOptions{
 			ShowStdout: true, ShowStderr: true,
 			Follow: opts.Follow, Tail: opts.Tail, Since: opts.Since, Timestamps: opts.Timestamps,
 		},
@@ -325,7 +333,7 @@ func (d *Runtime) ContainerLogs(ctx context.Context, id string, opts runtime.Log
 
 // RenameContainer renames a container by ID or name.
 func (d *Runtime) RenameContainer(ctx context.Context, id, newName string) error {
-	if err := d.client.ContainerRename(ctx, id, newName); err != nil {
+	if _, err := d.client.ContainerRename(ctx, id, client.ContainerRenameOptions{NewName: newName}); err != nil {
 		return fmt.Errorf("docker rename container %q → %q: %w", id, newName, err)
 	}
 	return nil

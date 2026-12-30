@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 )
 
 type endpoint struct {
@@ -91,7 +91,9 @@ func join(
 		return nil
 	}
 	for _, n := range networks[1:] {
-		if err := cli.NetworkConnect(ctx, n.network, id, &network.EndpointSettings{Aliases: n.aliases}); err != nil {
+		if _, err := cli.NetworkConnect(ctx, n.network, client.NetworkConnectOptions{
+			Container: id, EndpointConfig: &network.EndpointSettings{Aliases: n.aliases},
+		}); err != nil {
 			return fmt.Errorf("join network %q: %w", n.network, err)
 		}
 	}
