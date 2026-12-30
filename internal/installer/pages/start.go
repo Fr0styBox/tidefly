@@ -235,10 +235,10 @@ func stepWriteEnv(cfg SetupConfig, rt, envFile string) error {
 		envComposeProfs: "",
 	}
 
-	if rt == "podman" {
+	// Compose mounts DOCKER_SOCK, also the socket of Podman.
+	vars["DOCKER_SOCK"] = cfg.SocketPath
+	if rt == runtimePodman {
 		vars["PODMAN_SOCK"] = cfg.SocketPath
-	} else {
-		vars["DOCKER_SOCK"] = cfg.SocketPath
 	}
 
 	if cfg.Environment == EnvDevelopmentLocal {

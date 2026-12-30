@@ -33,7 +33,7 @@ services:
       - "443:443/udp"
     volumes:
       - traefik_data:/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
     networks:
       - tidefly_proxy
       - tidefly_crowdsec
@@ -82,7 +82,7 @@ services:
       COLLECTIONS: "crowdsecurity/traefik crowdsecurity/http-cve crowdsecurity/whitelist-good-actors"
       BOUNCER_KEY_traefik: ${CROWDSEC_API_KEY:-}
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
       - ./crowdsec-acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro
       - crowdsec_data:/var/lib/crowdsec/data
       - crowdsec_config:/etc/crowdsec
@@ -102,8 +102,10 @@ services:
       - ./.env
     environment:
       TIDEFLY_CONTAINER_NAME: tidefly_backend
+      # The socket in the container, wherever it is on the host.
+      RUNTIME_SOCKET: /var/run/docker.sock
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
     networks:
       - tidefly_internal
       - tidefly_proxy
