@@ -20,7 +20,7 @@ func Remove(ctx context.Context, db *gorm.DB, rt runtime.Runtime, svc *models.Se
 		return fmt.Errorf("list containers: %w", err)
 	}
 	var failed []error
-	for _, c := range manifest.Others(containers, svc.ID.String(), "") {
+	for _, c := range manifest.Others(containers, svc.ID.String()) {
 		failed = append(failed, discard(ctx, rt, c.ID))
 	}
 	return errors.Join(append(failed, manifest.RefreshPorts(ctx, db, rt, svc))...)

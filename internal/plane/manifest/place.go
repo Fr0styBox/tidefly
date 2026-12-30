@@ -3,6 +3,7 @@ package manifest
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -63,11 +64,11 @@ func Container(
 	return spec
 }
 
-// Others returns the containers of a service apart from the one to keep.
-func Others(containers []runtime.Container, serviceID, keep string) []runtime.Container {
+// Others returns the containers of a service apart from those to keep.
+func Others(containers []runtime.Container, serviceID string, keep ...string) []runtime.Container {
 	var others []runtime.Container
 	for _, c := range containers {
-		if c.Labels["tidefly.service-id"] == serviceID && c.Name != keep {
+		if c.Labels["tidefly.service-id"] == serviceID && !slices.Contains(keep, c.Name) {
 			others = append(others, c)
 		}
 	}

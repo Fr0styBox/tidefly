@@ -198,6 +198,12 @@ service also sits on the proxy network, so:
 - Pairs that already exist are not undone. Look for public services named like a Compose service and
   rename them.
 
+## Blue-green updates
+
+With `scaling.strategy: blue-green`, the new version starts with as many containers as serve now and
+takes over once all of them are ready. Until then both run, so the server needs room for twice the
+containers. If one does not become ready, the old version stays.
+
 ## Failed deploys
 
 A service whose first deploy fails stays, with the error, and keeps its name until you delete it. A

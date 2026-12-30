@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -23,27 +24,58 @@ const (
 	settleTime = 5 * time.Second
 )
 
-// StartSlot starts the next container of a blue-green service and gives it the
-// name of the service once it is ready. Until then the old one alone answers to
-// it. A container that does not get there is removed.
-func StartSlot(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec) error {
-	held := spec
-	held.Alias, held.Expose = "", nil
-	if spec.Link != nil {
-		held.Link = &runtime.NetworkLink{Network: spec.Link.Network}
+// StartSlot starts the containers of the next slot of a blue-green service and
+// gives them the name of the service once all of them are ready. Until then the
+// old ones alone answer to it. If one does not get there, all are removed.
+func StartSlot(ctx context.Context, rt runtime.Runtime, specs ...runtime.ContainerSpec) (err error) {
+	var created []string
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, name := range created {
+			_ = rt.DeleteContainer(context.WithoutCancel(ctx), name, true)
+		}
+	}()
+
+	// One after the other, so that they do not race for ports.
+	for _, spec := range specs {
+		held := spec
+		held.Alias, held.Expose = "", nil
+		if spec.Link != nil {
+			held.Link = &runtime.NetworkLink{Network: spec.Link.Network}
+		}
+		if err := rt.CreateContainer(ctx, held); err != nil {
+			return fmt.Errorf("create container %q: %w", spec.Name, err)
+		}
+		created = append(created, spec.Name)
 	}
-	if err := rt.CreateContainer(ctx, held); err != nil {
-		return fmt.Errorf("create container %q: %w", spec.Name, err)
-	}
-	err := awaitReady(ctx, rt, spec.Name)
-	if err == nil {
-		err = takeName(ctx, rt, spec)
-	}
-	if err != nil {
-		_ = rt.DeleteContainer(context.WithoutCancel(ctx), spec.Name, true)
+	if err := awaitAll(ctx, rt, created); err != nil {
 		return err
 	}
+	for _, spec := range specs {
+		if err := takeName(ctx, rt, spec); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// awaitAll waits for the containers side by side and gives up at the first one
+// that fails.
+func awaitAll(ctx context.Context, rt runtime.Runtime, names []string) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	for _, name := range names {
+		wg.Go(func() {
+			if err := awaitReady(ctx, rt, name); err != nil {
+				cancel(err)
+			}
+		})
+	}
+	wg.Wait()
+	return context.Cause(ctx)
 }
 
 func awaitReady(ctx context.Context, rt runtime.Runtime, name string) error {
@@ -131,7 +163,7 @@ func Slots(svc *models.Service, containers []runtime.Container) (current, stale 
 // SwitchSlot makes a started slot the serving one, in the record and on the
 // route. From then on it stays, whatever happens to the rest of the deploy.
 func SwitchSlot(
-	ctx context.Context, db *gorm.DB, rt runtime.Runtime, svc *models.Service, slot, name string,
+	ctx context.Context, db *gorm.DB, rt runtime.Runtime, svc *models.Service, slot string, names ...string,
 ) error {
 	old := svc.ActiveSlotName
 	save := func(value string) error {
@@ -142,7 +174,7 @@ func SwitchSlot(
 	if err := save(slot); err != nil {
 		return fmt.Errorf("save slot of %q: %w", svc.Name, err)
 	}
-	if err := Reroute(ctx, db, rt, svc, func(c runtime.Container) bool { return c.Name == name }); err != nil {
+	if err := Reroute(ctx, db, rt, svc, func(c runtime.Container) bool { return slices.Contains(names, c.Name) }); err != nil {
 		return errors.Join(err, save(old))
 	}
 	return nil
