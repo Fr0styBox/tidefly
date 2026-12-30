@@ -107,9 +107,10 @@ func TestStreamLogs(t *testing.T) {
 	lines := func(id string) {
 		got := map[string]bool{}
 		for range 2 {
-			l := stream.next(t).GetContainerLogs()
+			m := stream.next(t)
+			l := m.GetContainerLogs()
 			if l.GetCommandId() != id {
-				t.Fatalf("want a line of %s, got %v", id, l)
+				t.Fatalf("want a line of %s, got %v", id, m)
 			}
 			got[l.Line] = l.IsStderr
 		}
@@ -123,10 +124,6 @@ func TestStreamLogs(t *testing.T) {
 		}
 	}
 
-	logs("tail", name, false)
-	lines("tail")
-	ended("tail")
-
 	// Following ends when the plane gives it up, not with the container.
 	logs("follow", name, true)
 	lines("follow")
@@ -134,6 +131,11 @@ func TestStreamLogs(t *testing.T) {
 		Runtime: &agentpb.CmdRuntime{Method: remote.MethodCancel, Args: []byte("follow")},
 	}})
 	ended("follow")
+
+	// Only now are both lines sure to be written.
+	logs("tail", name, false)
+	lines("tail")
+	ended("tail")
 
 	logs("gone", "vt-agent-nothing", false)
 	if m := stream.next(t); m.GetError().GetCommandId() != "gone" {
