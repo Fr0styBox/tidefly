@@ -2,13 +2,16 @@ package system
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/moby/moby/api/types/jsonstream"
 	"github.com/moby/moby/client"
 
 	"github.com/codifystudios/tidefly/internal/plane/platform/eventbus"
@@ -142,18 +145,27 @@ func (h *Handler) pull(ctx context.Context, cli *client.Client, ref string) erro
 		return err
 	}
 	defer func() { _ = rc.Close() }()
-	// Errors after the start of a pull only show in its output.
-	for msg, err := range rc.JSONMessages(ctx) {
-		if err != nil {
-			return err
+	// Errors after the start of a pull only show in its output. Not every
+	// runtime words them in errorDetail.
+	for dec := json.NewDecoder(rc); ; {
+		var msg struct {
+			jsonstream.Message
+			Text string `json:"error"`
 		}
-		if msg.Error != nil {
+		err := dec.Decode(&msg)
+		switch {
+		case errors.Is(err, io.EOF):
+			h.publishProgress("pulled", ref+" ready")
+			return nil
+		case err != nil:
+			return err
+		case msg.Error != nil && msg.Error.Message != "":
 			return errors.New(msg.Error.Message)
+		case msg.Text != "":
+			return errors.New(msg.Text)
 		}
 		h.publishProgress("pulling", msg.Status)
 	}
-	h.publishProgress("pulled", ref+" ready")
-	return nil
 }
 
 func (h *Handler) publishProgress(step, message string) {
