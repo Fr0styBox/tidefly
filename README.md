@@ -69,4 +69,11 @@ place to start, [CONTRIBUTING.md](CONTRIBUTING.md) says how. Report vulnerabilit
 
 ## License
 
-[AGPL-3.0](LICENSE)
+[AGPL-3.0](LICENSE). Tidefly is an independent project, not affiliated with or endorsed by Docker or the
+Podman project.
+
+---
+
+<p align="center">
+  Made with ❤️ by <a href="https://github.com/codifystudios">codifyStudios</a>
+</p>
